@@ -1,11 +1,14 @@
-# Runmeld
+<p align="center">
+  <img src="assets/logo.svg" alt="Runmeld logo" width="180">
+</p>
 
-An open-source project. Currently in early development — documentation and code will be added as the project takes shape.
+<h1 align="center">Runmeld</h1>
 
-## Repository Layout
+<p align="center"><em>Compose intelligence. Execute intent.</em></p>
 
-- `.agents/` — agent-facing configuration and resources
-- `AGENTS.md` — guidance for AI coding agents working in this repository
+A task-centric runtime for composing, scheduling, and executing heterogeneous AI capabilities with isolated context and verifiable outcomes.
+
+> Early development — no code yet.
 
 ## License
 
