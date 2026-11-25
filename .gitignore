@@ -1,0 +1,10 @@
+# Private repository: personal notes, research and design docs
+me_Runmeld/
+
+# Reference projects and third-party source code
+refs/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
