@@ -4,6 +4,16 @@ me_Runmeld/
 # Reference projects and third-party source code
 refs/
 
+# Dependencies and local runtime state
+node_modules/
+.runmeld/
+coverage/
+/dist/
+/data/
+.playwright-mcp/
+.env
+.env.*
+
 # OS / editor noise
 .DS_Store
 Thumbs.db

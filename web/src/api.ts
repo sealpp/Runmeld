@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react';
+import { isTerminalTask } from '../../src/core/state-machine.ts';
+import type { TaskRecord } from '../../src/core/types.ts';
+import type { ChannelSummary, ChatMode, ConversationSummary, ConversationView, CreatedRun, DashboardRun, DemoScenario, ModelConnection, ModelRole, ProviderSettings, ProviderSettingsInput, UpstreamConnection } from '../../src/shared/dashboard.ts';
+
+async function request<Result>(path: string, init?: RequestInit): Promise<Result> {
+  const response = await fetch(`/api${path}`, init);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: string } | null;
+    throw new Error(body?.error ?? `本地服务返回 ${response.status}。`);
+  }
+  return await response.json() as Result;
+}
+
+function taskPath(id: string): string {
+  return `/tasks/${encodeURIComponent(id)}`;
+}
+
+export function listTasks(signal?: AbortSignal): Promise<TaskRecord[]> {
+  return request('/tasks', { signal });
+}
+
+export function startDemo(scenario: DemoScenario, variant: string): Promise<CreatedRun> {
+  return request('/runs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scenario, variant }),
+  });
+}
+
+export function runAction(id: string, action: 'cancel' | 'resume'): Promise<DashboardRun> {
+  return request(`${taskPath(id)}/${action}`, { method: 'POST' });
+}
+
+export function downloadUrl(id: string): string {
+  return `/api${taskPath(id)}/download`;
+}
+
+export function getSettings(signal?: AbortSignal): Promise<ProviderSettings> {
+  return request('/settings', { signal });
+}
+
+export function saveSettings(input: ProviderSettingsInput): Promise<ProviderSettings> {
+  return request('/settings', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
+}
+
+export function discoverModels(input: UpstreamConnection, signal: AbortSignal): Promise<{ models: string[] }> {
+  return request('/settings/models', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal,
+  });
+}
+
+export function testProvider(target: ModelRole, input: ModelConnection): Promise<{ model: string }> {
+  return request(`/settings/test/${target}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
+}
+
+export function listConversations(signal?: AbortSignal): Promise<ConversationSummary[]> {
+  return request('/conversations', { signal });
+}
+
+export function readConversation(id: string, signal?: AbortSignal): Promise<ConversationView> {
+  return request(`/conversations/${encodeURIComponent(id)}`, { signal });
+}
+
+export function listProjects(signal?: AbortSignal): Promise<{ projects: string[] }> {
+  return request('/projects', { signal });
+}
+
+export function listChannels(signal?: AbortSignal): Promise<{ channels: ChannelSummary[] }> {
+  return request('/channels', { signal });
+}
+
+export function sendMessage(prompt: string, mode: ChatMode, conversationId?: string, channelId?: string | null, projectId?: string | null): Promise<ConversationView> {
+  return request('/conversations/messages', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, mode, conversationId, channelId, projectId }),
+  });
+}
+
+export function cancelConversation(id: string): Promise<ConversationView> {
+  return request(`/conversations/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+}
+
+export function errorText(error: unknown): string {
+  return error instanceof Error && error.name !== 'TypeError' ? error.message : '无法连接到 Runmeld 本地服务。';
+}
+
+interface RunFeed {
+  run: DashboardRun | null;
+  error: string | null;
+  reconnecting: boolean;
+}
+
+const LOADING: RunFeed = { run: null, error: null, reconnecting: false };
+
+export function useRun(id: string, watchIdle = true): RunFeed {
+  const [feed, setFeed] = useState<RunFeed>(LOADING);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let source: EventSource | undefined;
+    request<DashboardRun>(taskPath(id), { signal: controller.signal }).then((run) => {
+      if (controller.signal.aborted) return;
+      setFeed({ run, error: null, reconnecting: false });
+      if (!run.runnerActive && (!watchIdle || isTerminalTask(run.task.status))) return;
+      source = new EventSource(`/api${taskPath(id)}/stream`);
+      source.addEventListener('snapshot', (event: MessageEvent<string>) => {
+        if (controller.signal.aborted) return;
+        const snapshot = JSON.parse(event.data) as DashboardRun;
+        setFeed({ run: snapshot, error: null, reconnecting: false });
+        if (!snapshot.runnerActive && (!watchIdle || isTerminalTask(snapshot.task.status))) source?.close();
+      });
+      source.onopen = () => setFeed((current) => ({ ...current, reconnecting: false }));
+      source.onerror = () => setFeed((current) => ({ ...current, reconnecting: true }));
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setFeed({ run: null, error: errorText(error), reconnecting: false });
+    });
+
+    return () => {
+      controller.abort();
+      source?.close();
+    };
+  }, [id, watchIdle]);
+
+  return feed;
+}

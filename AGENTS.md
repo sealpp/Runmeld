@@ -15,8 +15,10 @@ Runmeld is an open-source project in early development.
 ## Commit Convention
 
 - Use Conventional Commits (`feat`, `fix`, `docs`, `ci`, `chore`, and so on), with concise English messages.
+- For complex tasks, group related changes into focused commits that can each be reviewed and verified independently.
 
 ## Working Rules
 
+- Prioritize core MVP functionality and desktop layouts. Defer narrow-screen adaptation during this phase.
 - Keep the public repository free of private or personal content.
 - Do not commit anything under `refs/`; it is for local reference only.

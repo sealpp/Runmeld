@@ -1,0 +1,461 @@
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { strFromU8, unzipSync } from 'fflate';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { openLocalDashboard } from '../src/server/local.ts';
+import { makePlan } from '../src/server/planner.ts';
+import { SettingsStore } from '../src/server/settings.ts';
+import type { ChatMode, ConversationView, CreatedRun, DashboardRun, DemoScenario, ProviderSettings } from '../src/shared/dashboard.ts';
+import { WIDE_LAYOUT, executorSlots } from '../web/src/architecture-layout.ts';
+import { reasonText } from '../web/src/labels.ts';
+import { assemblySources, executorFrames, resourceAccess, replayFrame, replaySteps } from '../web/src/replay.ts';
+import { openProviderFixture } from './provider-fixture.ts';
+
+let dashboard: ReturnType<typeof openLocalDashboard>;
+let gateway: Awaited<ReturnType<typeof openProviderFixture>>;
+let data: string;
+
+beforeEach(async () => {
+  data = mkdtempSync(join(realpathSync(tmpdir()), 'runmeld-dashboard-test-'));
+  dashboard = openLocalDashboard(data);
+  gateway = await openProviderFixture();
+});
+
+afterEach(async () => {
+  await dashboard.close();
+  await gateway.close();
+  const target = realpathSync(data);
+  if (/^runmeld-dashboard-test-[A-Za-z0-9]+$/.test(relative(realpathSync(tmpdir()), target))) {
+    rmSync(target, { recursive: true, maxRetries: 3, retryDelay: 100 });
+  }
+});
+
+async function api<Result>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<Result> {
+  const response = await dashboard.app.request(`http://127.0.0.1/api${path}`, {
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+  return await response.json() as Result;
+}
+
+function send(prompt: string, mode: ChatMode = 'content', conversationId?: string, projectId?: string) {
+  return api<ConversationView>('/conversations/messages', { prompt, mode, conversationId, projectId });
+}
+
+async function waitForTurn(conversationId: string) {
+  const timeout = Date.now() + 25_000;
+  while (Date.now() < timeout) {
+    const { turns } = await api<ConversationView>(`/conversations/${conversationId}`);
+    const turn = turns.at(-1);
+    if (turn && (turn.reply || turn.task && ['COMPLETED', 'FAILED', 'CANCELLED', 'BLOCKED'].includes(turn.task.status))) return turn;
+    await delay(40);
+  }
+  throw new Error('Conversation did not reach an outcome');
+}
+
+describe('upstream settings', () => {
+  it('loads the catalog with a draft key or the saved key for the same upstream and URL', async () => {
+    const { baseUrl, apiKey, codexBaseUrl } = gateway.config;
+    const catalog = { models: ['fixture-planner', 'fixture-reviewer', 'fixture-writer', 'group/demo'] };
+    const discover = (input: unknown) => api('/settings/models', input);
+    expect(await discover({ id: 'text', baseUrl: `${baseUrl}/models/`, apiKey })).toEqual(catalog);
+    await api('/settings', gateway.config, 'PUT');
+    expect(await discover({ id: 'text', baseUrl })).toEqual(catalog);
+    expect(await discover({ id: 'codex', baseUrl: codexBaseUrl })).toEqual({ models: ['gpt-5.4'] });
+    await expect(discover({ id: 'text', baseUrl, apiKey: '' })).rejects.toThrow('HTTP 401');
+    await expect(discover({ id: 'text', baseUrl: gateway.writing.baseUrl })).rejects.toThrow('HTTP 401');
+    expect(gateway.modelRequests.slice(-2)).toEqual([
+      { path: '/chat/v1/models', hasAuthorization: false },
+      { path: '/writing/v1/models', hasAuthorization: false },
+    ]);
+  });
+
+  it('reads existing settings and preserves Codex credential separation', async () => {
+    writeFileSync(join(data, 'settings.json'), JSON.stringify(gateway.config));
+    const settings = await api<ProviderSettings>('/settings');
+    expect(settings.upstreams).toEqual([
+      { id: 'text', name: '文本服务', baseUrl: gateway.config.baseUrl, hasApiKey: true },
+      { id: 'codex', name: 'Codex 服务', baseUrl: gateway.config.codexBaseUrl, hasApiKey: true },
+    ]);
+    expect(settings.models.codex).toEqual({ upstreamId: 'codex', model: 'gpt-5.4' });
+    expect(await api('/settings/test/codex', {})).toEqual({ model: 'gpt-5.4' });
+  });
+
+  it('tests draft selections and delivers with the selected and inherited upstreams', async () => {
+    const planner = { id: 'plan', name: 'Planner upstream', baseUrl: gateway.config.baseUrl, apiKey: gateway.config.apiKey };
+    const writer = { id: 'write', name: 'Writing upstream', ...gateway.writing };
+    const { name: _name, ...writerConnection } = writer;
+    expect(await api('/settings/test/writer', { ...writerConnection, model: 'group/demo' })).toEqual({ model: 'group/demo' });
+    await api('/settings', {
+      upstreams: [planner, writer], models: {
+        planner: { upstreamId: planner.id, model: 'fixture-planner' }, writer: { upstreamId: writer.id, model: 'fixture-writer' },
+        reviewer: null, codex: null,
+      },
+    }, 'PUT');
+    gateway.requests.length = 0;
+    const conversation = await send('写一篇读书会短文');
+    const turn = await waitForTurn(conversation.id);
+    expect(turn.task?.status).toBe('COMPLETED');
+    expect(gateway.requests.map(({ path }) => path)).toEqual([
+      '/chat/v1/chat/completions', '/writing/v1/chat/completions', '/writing/v1/chat/completions', '/writing/v1/chat/completions',
+    ]);
+    const run = await api<DashboardRun>(`/tasks/${turn.id}`);
+    expect(run.attempts.map(({ profile }) => profile.runtime?.upstreamId)).toEqual(['write', 'write', 'write']);
+    expect(JSON.stringify(run)).not.toContain(writer.apiKey);
+  });
+});
+
+describe('delivery workspace', () => {
+  it('routes requests through a project channel and exposes persistent project state', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    const { channels } = await api<{ channels: { id: string; project: { id: string }; memberIds: string[] }[] }>('/channels');
+    expect(channels).toHaveLength(1);
+    expect(channels[0]).toMatchObject({ id: 'channel-project-default', project: { id: 'project-default' }, memberIds: ['member-local'] });
+
+    const conversation = await api<ConversationView>('/conversations/messages', {
+      prompt: '在当前项目频道写一篇短文', mode: 'content', channelId: channels[0]!.id,
+    });
+    const turn = await waitForTurn(conversation.id);
+    expect(turn.task).toMatchObject({ channelId: channels[0]!.id, requestedBy: 'member-local', requestId: expect.stringMatching(/^request-/), project: { id: 'project-default' } });
+    const run = await api<DashboardRun>(`/tasks/${turn.id}`);
+    expect(run.events.find(({ type }) => type === 'PLANNING_STARTED')?.payload.route).toMatchObject({ action: 'create_task' });
+    const state = await api<{ channel: { id: string }; activeTasks: unknown[]; recentTasks: { id: string }[] }>(`/channels/${channels[0]!.id}/state`);
+    expect(state.channel.id).toBe(channels[0]!.id);
+    expect(state.recentTasks.map(({ id }) => id)).toContain(turn.id);
+    await expect(api('/conversations/messages', {
+      prompt: '越权输入', mode: 'content', channelId: channels[0]!.id, actorId: 'member-other',
+    })).rejects.toThrow('HTTP 400');
+  });
+
+  it('applies the upstream text deadline to each attempt and explains the failure in replay', async () => {
+    const { models, upstreams } = await api<ProviderSettings>('/settings', gateway.config, 'PUT');
+    const update = (seconds: number) => api<ProviderSettings>('/settings', {
+      models, upstreams: upstreams.map(({ hasApiKey: _hasApiKey, ...upstream }) => upstream.id === 'text'
+        ? { ...upstream, textTimeoutSeconds: seconds } : upstream),
+    }, 'PUT');
+    const unlimited = await update(0);
+    expect(unlimited.upstreams.find(({ id }) => id === 'text')).toMatchObject({ textTimeoutSeconds: 0 });
+    const unlimitedAgent = await api<ProviderSettings>('/settings', {
+      models: unlimited.models,
+      upstreams: unlimited.upstreams.map(({ hasApiKey: _hasApiKey, ...upstream }) => upstream.id === 'codex'
+        ? { ...upstream, agentTimeoutSeconds: 0 } : upstream),
+    }, 'PUT');
+    expect(unlimitedAgent.upstreams.find(({ id }) => id === 'codex')).toMatchObject({ agentTimeoutSeconds: 0, hasApiKey: true });
+    await expect(update(301)).rejects.toThrow('HTTP 400');
+    const saved = await update(1);
+    expect(saved.upstreams.find(({ id }) => id === 'text')).toMatchObject({ textTimeoutSeconds: 1, hasApiKey: true });
+    gateway.stalledModels.add('fixture-writer');
+    const conversation = await send('整理调研结论');
+    const turn = await waitForTurn(conversation.id);
+    const run = await api<DashboardRun>(`/tasks/${turn.id}`);
+    expect(run.task).toMatchObject({ status: 'FAILED', statusReason: 'ticket_failed:outline' });
+    expect(run.attempts.map(({ result }) => result?.errorCode)).toEqual(['provider_timeout', 'provider_timeout']);
+    const terminal = replayFrame(run, run.events.length);
+    expect(reasonText(terminal.reason, terminal.attempts)).toMatch(/票据 outline 第 2 次尝试失败.*文本模型响应超时.*1 秒/);
+    const beforeReport = replayFrame(run, run.events.findIndex(({ type }) => type === 'ATTEMPT_REPORTED'));
+    expect(beforeReport.attempts[0]?.result).toBeNull();
+    expect(reasonText(beforeReport.reason, beforeReport.attempts)).toBeNull();
+  });
+
+  it('uses configured models for planning, clarification, review and delivery, with replayable events', async () => {
+    const saved = await api<ProviderSettings>('/settings', gateway.config, 'PUT');
+    expect(saved.upstreams.every(({ hasApiKey }) => hasApiKey)).toBe(true);
+    expect(JSON.stringify(saved)).not.toContain(gateway.config.apiKey);
+    expect(JSON.stringify(saved)).not.toContain(gateway.config.codexApiKey);
+    expect(await api('/settings/test/planner', {}, 'POST')).toEqual({ model: 'fixture-planner' });
+    expect(await api('/settings/test/codex', {}, 'POST')).toEqual({ model: 'gpt-5.4' });
+
+    const conversation = await send('需要澄清受众');
+    expect(conversation.turns[0]?.planning).toBe(true);
+    expect((await waitForTurn(conversation.id)).reply).toEqual({ kind: 'clarify', text: '这篇文章写给谁？' });
+
+    await send('写给社区读者', 'content', conversation.id);
+    const turn = await waitForTurn(conversation.id);
+    expect(turn.task?.status).toBe('COMPLETED');
+    const run = await api<DashboardRun>(`/tasks/${turn.id}`);
+    expect(run.tickets.map(({ id, spec }) => [id, spec.dependencies])).toEqual([
+      ['outline', []], ['review', ['outline']], ['deliver', ['review']],
+    ]);
+    const steps = replaySteps(run);
+    expect(steps.slice(0, 3)).toMatchObject([
+      { stage: 'input', event: { type: 'INPUT_RECEIVED', createdAt: turn.createdAt, payload: { preview: '写给社区读者' } } },
+      { from: 'input', stage: 'planner', event: { type: 'PLANNING_STARTED' } },
+      { from: 'planner', stage: 'context', event: { type: 'TASK_CREATED', payload: { plannerModel: 'fixture-planner' } } },
+    ]);
+    expect(replayFrame(run, 2).tickets.size).toBe(0);
+    expect([...replayFrame(run, 3).tickets.keys()]).toEqual(['outline', 'review', 'deliver']);
+    expect(run.attempts.map(({ result }) => result?.reportedModel)).toEqual(['fixture-writer', 'fixture-reviewer', 'fixture-writer']);
+    expect(run.attempts.every((attempt) => !('leaseToken' in attempt) && attempt.usage?.totalTokens === 42)).toBe(true);
+    expect(JSON.stringify(run)).not.toContain(gateway.config.apiKey);
+    const priorRequest = gateway.requests.find(({ model, messages }) => model === 'fixture-planner' && messages?.at(-1)?.content.includes('写给社区读者'));
+    expect(priorRequest?.messages?.at(-1)?.content).toContain('这篇文章写给谁？');
+
+    const assignment = run.events.findIndex(({ type }) => type === 'ATTEMPT_ASSIGNED');
+    expect(replayFrame(run, assignment).attempts).toHaveLength(0);
+    const frame = replayFrame(run, assignment + 1);
+    expect(frame.attempts.map(({ status, profile }) => [status, profile.runtime?.model])).toEqual([['ASSIGNED', 'fixture-writer']]);
+    expect(frame.tickets.get('outline')?.status).toBe('RUNNING');
+    expect(frame.tickets.get('deliver')?.status).toBe('BLOCKED');
+    expect(run.events.filter(({ type }) => type === 'AGENT_ACTIVITY')).toHaveLength(6);
+    const download = await dashboard.app.request(`http://127.0.0.1/api/tasks/${turn.id}/download`);
+    expect(download.headers.get('content-type')).toContain('text/markdown');
+    expect(await download.text()).toContain('# 街区读书会');
+  });
+
+  it('requests a corrected plan when the model returns a dependency cycle', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    const conversation = await send('修复计划');
+    const turn = await waitForTurn(conversation.id);
+    expect(turn.task?.status).toBe('COMPLETED');
+    expect(turn.planner?.totalTokens).toBe(84);
+    const planning = gateway.requests.filter(({ model }) => model === 'fixture-planner');
+    expect(planning).toHaveLength(2);
+    expect(planning[1]?.messages?.at(-1)?.content).toContain('循环依赖');
+    const run = await api<DashboardRun>(`/tasks/${turn.id}`);
+    const correction = replaySteps(run).find(({ event }) => event.type === 'PLAN_CORRECTION_REQUESTED')!;
+    expect(correction).toMatchObject({ stage: 'planner', event: { payload: { reason: expect.stringContaining('循环依赖') } } });
+    expect(replayFrame(run, correction.position).tickets.size).toBe(0);
+    expect(replayFrame(run, correction.position + 1).tickets.size).toBe(3);
+  });
+
+  it.skipIf(process.env.RUNMELD_TEST_CODEX !== '1')('uses the Codex SDK and a Responses gateway to deliver checked local files', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    const conversation = await send('生成读书会网页', 'code');
+    const turn = await waitForTurn(conversation.id);
+    expect(turn.task?.status).toBe('COMPLETED');
+    const snapshot = await api<DashboardRun>(`/tasks/${turn.id}`);
+    expect(snapshot.attempts[0]?.result?.nativeSessionId).toBeTruthy();
+    expect(snapshot.attempts[0]?.profile.runtime?.adapter).toBe('codex');
+    expect(snapshot.events.some(({ type, payload }) => type === 'AGENT_ACTIVITY' && payload.kind === 'command' && payload.exitCode === 0)).toBe(true);
+    const sources = assemblySources(snapshot.tickets[0], snapshot.attempts[0]!);
+    expect(sources.get('models')).toEqual(['gpt-5.4']);
+    expect(sources.get('tools')).toEqual(['workspace files', 'shell']);
+    expect(sources.get('agents')).toEqual(['Codex SDK']);
+    expect(snapshot.attempts[0]?.assembly?.workspace).toMatchObject({ directory: '.', project: { id: turn.project?.id } });
+    expect(replaySteps(snapshot).map(resourceAccess).filter(Boolean)).toEqual([{ resource: 'workspace', access: 'write', simulated: false }]);
+    expect(gateway.requests.filter(({ path }) => path === '/codex/v1/responses')).toHaveLength(2);
+    const download = await dashboard.app.request(`http://127.0.0.1/api/tasks/${turn.id}/download`);
+    expect(download.headers.get('content-type')).toBe('application/zip');
+    const archive = unzipSync(new Uint8Array(await download.arrayBuffer()));
+    expect(strFromU8(archive['index.html']!)).toContain('<h1>Reading Club</h1>');
+  }, 30_000);
+
+  it.skipIf(process.env.RUNMELD_TEST_CODEX !== '1')('resolves the selected project and subdirectory when switching projects in one conversation', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    for (const project of ['room-alpha', 'room-beta']) {
+      const root = join(data, 'projects', project);
+      for (const directory of ['web', 'docs', '.agents/experience', '.agents/skills/check-room']) {
+        mkdirSync(join(root, directory), { recursive: true });
+      }
+      writeFileSync(join(root, 'web', 'scope.txt'), project);
+      writeFileSync(join(root, 'docs', 'rooms.md'), `Room protocol for ${project}`);
+      writeFileSync(join(root, '.agents', 'experience', 'rooms.md'), `Room memory for ${project}`);
+      writeFileSync(join(root, '.agents', 'skills', 'check-room', 'SKILL.md'), `Room checks for ${project}`);
+    }
+    expect(await api('/projects')).toEqual({ projects: ['room-alpha', 'room-beta'] });
+
+    const conversation = await send('给第一个房间项目做网页', 'code', undefined, 'room-alpha');
+    const firstTurn = await waitForTurn(conversation.id);
+    expect(firstTurn.task?.status).toBe('COMPLETED');
+    await send('给第二个房间项目做网页', 'code', conversation.id, 'room-beta');
+    const secondTurn = await waitForTurn(conversation.id);
+    expect(secondTurn.task).toMatchObject({ status: 'COMPLETED', project: { id: 'room-beta' } });
+    expect(secondTurn.task?.baseDelivery).toBeUndefined();
+    const run = await api<DashboardRun>(`/tasks/${secondTurn.id}`);
+    const attempt = run.attempts[0]!;
+    expect(attempt.assembly?.workspace).toMatchObject({ directory: 'web', project: secondTurn.task?.project });
+    expect(attempt.assembly?.documents.map(({ path, kind }) => [path, kind])).toEqual([
+      ['docs/rooms.md', 'knowledge'], ['.agents/experience/rooms.md', 'memory'], ['.agents/skills/check-room/SKILL.md', 'skill'],
+    ]);
+    expect(attempt.result?.artifacts.map(({ uri }) => uri)).toContain('web/index.html');
+    expect(readFileSync(join(data, 'workspaces', secondTurn.id, attempt.id, 'project', 'web', 'scope.txt'), 'utf8')).toBe('room-beta');
+    expect(JSON.stringify(run)).not.toContain('Room memory for room-beta');
+    const dispatches = gateway.requests.filter(({ path }) => path === '/codex/v1/responses').map(({ input }) => JSON.stringify(input));
+    expect(dispatches.some((input) => input.includes('Room memory for room-beta') && !input.includes('Room memory for room-alpha'))).toBe(true);
+    const lastPlan = gateway.requests.findLast(({ model, messages }) => model === 'fixture-planner' && messages?.at(-1)?.content.includes('给第二个房间项目做网页'));
+    expect(lastPlan?.messages?.at(-1)?.content).not.toContain('给第一个房间项目做网页');
+  }, 40_000);
+
+  it('blocks a ticket with a missing workspace directory before dispatching its agent', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    const conversation = await send('要求不存在的目录', 'code');
+    const turn = await waitForTurn(conversation.id);
+    const run = await api<DashboardRun>(`/tasks/${turn.id}`);
+    expect(run.task).toMatchObject({ status: 'BLOCKED', statusReason: 'assembly_blocked' });
+    expect(run.attempts).toHaveLength(0);
+    expect(run.events.find(({ type }) => type === 'ASSEMBLY_BLOCKED')?.payload.detail).toContain('missing');
+    expect(gateway.requests.every(({ path }) => path !== '/codex/v1/responses')).toBe(true);
+  });
+});
+
+describe('code plan correction', () => {
+  const prompt = '调研并实现一个网页版的3D抽积木塔的游戏';
+  const ticket = {
+    id: 'game', kind: 'code', objective: '交付浏览器中可玩的抽积木游戏', dependencies: [],
+    acceptance: ['能抽出一块积木并放回塔顶', '倒塔后能重新开始'],
+  };
+  const valid = { kind: 'plan', goal: prompt, outputTicketId: ticket.id, tickets: [ticket] };
+  const overLimit = JSON.stringify({ ...valid, tickets: [{ ...ticket, acceptance: [
+    ...ticket.acceptance, '能旋转视角', '能选择积木', '显示当前层数', '能重置视角',
+  ] }] });
+
+  it('repairs excess criteria against the rejected draft and the original project', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    gateway.plannerReplies.push(overLimit, JSON.stringify(valid));
+    const history = [{ user: prompt }];
+    const project = { id: 'block-tower', paths: [], contextIndex: [] };
+    const config = new SettingsStore(join(data, 'settings.json')).read();
+    const { plan, correction, usage } = await makePlan(config, 'code', history, AbortSignal.timeout(5000), project);
+
+    expect(plan).toMatchObject({ kind: 'plan', taskSpec: {
+      outputTicketId: 'game', tickets: [{ id: 'game', requiredCapabilities: ['code'], acceptance: ticket.acceptance.map((description) => ({ description })) }],
+    } });
+    expect(usage.totalTokens).toBe(84);
+    expect(correction?.reason).toMatch(/tickets\[0\]\.acceptance.*最多 5 条/);
+    expect(gateway.requests).toHaveLength(2);
+    const initial = gateway.requests[0]!.messages!;
+    expect(initial[0]?.content).toContain('"kind":"code"');
+    expect(JSON.parse(initial[1]!.content)).toEqual({ mode: 'code', conversation: history, project });
+    expect(gateway.requests[1]?.messages).toEqual([
+      ...initial, { role: 'assistant', content: overLimit },
+      { role: 'user', content: expect.stringContaining(correction!.reason) },
+    ]);
+  });
+
+  it('reports the remaining field error to the chat after one unsuccessful repair', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    gateway.plannerReplies.push(overLimit, JSON.stringify({ kind: 'plan', goal: prompt, tickets: [ticket] }));
+    const conversation = await send(prompt, 'code');
+    const turn = await waitForTurn(conversation.id);
+    expect(turn.reply).toMatchObject({ kind: 'error', text: expect.stringMatching(/outputTicketId.*缺少必填字段/) });
+    expect(turn.task).toBeFalsy();
+    expect(gateway.requests.map(({ model }) => model)).toEqual(['fixture-planner', 'fixture-planner']);
+  });
+});
+
+describe('example replay', () => {
+  async function runCase(scenario: DemoScenario, variant?: string) {
+    const { task } = await api<CreatedRun>('/runs', { scenario, variant });
+    const path = `/tasks/${task.id}`;
+    const deadline = Date.now() + 10_000;
+    let run = await api<DashboardRun>(path);
+    while (run.runnerActive && Date.now() < deadline) {
+      await delay(40);
+      run = await api<DashboardRun>(path);
+    }
+    expect(run.runnerError).toBeNull();
+    expect(run.runnerActive).toBe(false);
+    expect(gateway.requests).toHaveLength(0);
+    return run;
+  }
+
+  function download(run: DashboardRun) {
+    return dashboard.app.request(`http://127.0.0.1/api/tasks/${run.task.id}/download`);
+  }
+
+  it('retries the actual capacity check and ships only the accepted workshop page', async () => {
+    const run = await runCase('workshop');
+    expect(run.task).toMatchObject({ status: 'COMPLETED', demo: { scenario: 'workshop', variant: 'weekend' } });
+    const steps = replaySteps(run);
+    expect(steps[0]?.event.payload.preview).toBe(run.task.request);
+    const parallel = steps.find(({ parallelMilestone }) => parallelMilestone === 'overlap')!;
+    expect(replayFrame(run, parallel.position).attempts.filter(({ status }) => status === 'RUNNING').map(({ ticketId }) => ticketId))
+      .toEqual(['workshop-brief', 'workshop-bookings']);
+    const resolved = steps.find(({ event }) => event.type === 'ASSEMBLY_RESOLVED')!;
+    expect(steps.find(({ event }) => event.type === 'ASSEMBLY_STARTED')).toMatchObject({ from: 'controller', stage: 'assembler' });
+    expect(resolved).toMatchObject({ from: 'assembler', stage: 'controller' });
+    expect(replayFrame(run, resolved.position).attempts).toHaveLength(0);
+    const ticket = run.tickets.find(({ id }) => id === 'workshop-page');
+    const attempts = run.attempts.filter(({ ticketId }) => ticketId === ticket?.id);
+    expect(attempts.map(({ result, profile }) => [result?.evidence[0]?.passed, profile.mockAssembly?.agent.name]))
+      .toEqual([[false, 'Codex'], [true, 'Claude Code']]);
+    const retry = steps.find(({ event }) => event.type === 'RETRY_REQUESTED')!;
+    expect(replayFrame(run, retry.position).tickets.get('workshop-page')).toEqual({ status: 'READY', reason: 'retry_requested' });
+    expect(attempts[0]?.result?.summary).toContain('页面显示 -2 席');
+    const sources = attempts.map((attempt) => assemblySources(ticket, attempt));
+    for (const resource of ['tools', 'mcp', 'skills'] as const) {
+      expect(sources[0]?.get(resource)?.length).toBeGreaterThan(0);
+      expect(sources[1]?.get(resource)).toEqual(sources[0]?.get(resource));
+    }
+    expect(steps.some((step) => resourceAccess(step)?.resource === 'tools' && resourceAccess(step)?.access === 'write')).toBe(true);
+    const release = steps.find(({ event, ticketId }) => event.type === 'ATTEMPT_STARTED' && ticketId === 'workshop-release');
+    expect(release?.event.payload.handoffs).toContainEqual({ ticketId: 'workshop-page', attemptId: attempts[1]?.id });
+    const response = await download(run);
+    expect(response.headers.get('content-type')).toBe('application/zip');
+    const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual(['acceptance.md', 'booking-cases.json', 'design.md', 'index.html']);
+    expect(strFromU8(files['index.html']!).match(/<li data-remaining="(-?\d+)"/g)).toEqual(['<li data-remaining="3"', '<li data-remaining="0"', '<li data-remaining="0"']);
+    expect(strFromU8(files['acceptance.md']!)).toContain('| 旧物装订 | 0 | 0 |');
+  });
+
+  it('replays overlapping research executors in stable slots, then joins both accepted sources', async () => {
+    const run = await runCase('research', 'full');
+    expect(run.task.status).toBe('COMPLETED');
+    const steps = replaySteps(run);
+    const overlap = steps.find(({ parallelMilestone }) => parallelMilestone === 'overlap')!;
+    const both = replayFrame(run, overlap.position);
+    expect(executorFrames(both.attempts, overlap, false).map(({ number, slot, attempt }) => [number, slot, attempt.ticketId, attempt.status]))
+      .toEqual([[2, 1, 'research-sqlite', 'RUNNING'], [3, 2, 'research-postgres', 'RUNNING']]);
+    expect(both.tickets.get('research-compare')).toMatchObject({ status: 'BLOCKED', reason: 'dependencies_pending' });
+    const firstDone = steps.find(({ ticketId, event }) => ticketId === 'research-sqlite' && event.type === 'VERIFICATION_PASSED')!;
+    const one = replayFrame(run, firstDone.position);
+    expect(executorFrames(one.attempts, firstDone, false)).toMatchObject([{ slot: 2, number: 3, attempt: { status: 'RUNNING' } }]);
+    expect(one.tickets.get('research-compare')?.status).toBe('BLOCKED');
+    const merge = steps.find(({ parallelMilestone }) => parallelMilestone === 'join')!;
+    expect(merge).toMatchObject({ ticketId: 'research-compare', event: { type: 'ATTEMPT_STARTED' } });
+    const branches = ['research-sqlite', 'research-postgres'];
+    for (const id of branches) {
+      const pass = steps.find(({ ticketId, event }) => ticketId === id && event.type === 'VERIFICATION_PASSED')!;
+      expect(merge.position).toBeGreaterThan(pass.position);
+      expect(steps.some((step) => step.ticketId === id && resourceAccess(step)?.access === 'read')).toBe(true);
+    }
+    expect(merge.event.payload.handoffs).toMatchObject(branches.map((ticketId) => ({ ticketId })));
+    const response = await download(run);
+    expect(response.headers.get('content-type')).toContain('text/markdown');
+    const text = await response.text();
+    expect(text).toContain('仍待实测');
+    expect(new Set(text.match(/https:\/\/[^)]+/g)).size).toBe(4);
+  });
+
+  it('stops the same research plan at its actual dispatch budget', async () => {
+    const run = await runCase('research', 'limited');
+    expect(run.task).toMatchObject({ status: 'FAILED', statusReason: 'attempt_budget_exhausted' });
+    expect(run.attempts.map(({ ticketId }) => ticketId).sort()).toEqual(['research-brief', 'research-postgres', 'research-sqlite']);
+    expect(run.tickets.find(({ id }) => id === 'research-compare')?.status).toBe('READY');
+    expect((await download(run)).status).toBe(404);
+  });
+
+  it('holds the invoice batch for a missing receipt and reconciles a complete batch', async () => {
+    const held = await runCase('invoices', 'partial');
+    expect(held.task).toMatchObject({ status: 'BLOCKED', statusReason: 'verification_unknown' });
+    const match = held.attempts.find(({ ticketId }) => ticketId === 'invoice-match');
+    expect(match?.result?.unresolvedIssues[0]).toContain('480.00 元待核实');
+    expect(held.events.find(({ type }) => type === 'VERIFICATION_UNKNOWN')?.payload.reasons).toEqual(['missing_evidence:invoice-match']);
+    expect(held.attempts.some(({ ticketId }) => ticketId === 'invoice-statement')).toBe(false);
+    expect((await download(held)).status).toBe(404);
+    const approved = await runCase('invoices', 'complete');
+    expect(approved.task.status).toBe('COMPLETED');
+    expect(approved.task.id).not.toBe(held.task.id);
+    const statement = await (await download(approved)).text();
+    expect(statement).toContain('GR-52');
+    expect(statement).toContain('1480.00 元');
+    expect((await api<DashboardRun>(`/tasks/${held.task.id}`)).task.status).toBe('BLOCKED');
+  });
+
+  it('validates the input variant against the selected scenario', async () => {
+    await expect(api('/runs', { scenario: 'research', variant: 'complete' })).rejects.toThrow('HTTP 400');
+    await expect(api('/runs', { scenario: 'unknown' })).rejects.toThrow('HTTP 400');
+  });
+
+  it('keeps a spare executor slot as the first instance appears on the desktop canvas', () => {
+    const slots = executorSlots(WIDE_LAYOUT, 1);
+    expect(slots).toEqual(executorSlots(WIDE_LAYOUT, 0));
+    expect(slots).toEqual(executorSlots(WIDE_LAYOUT, 2));
+    expect(slots).toHaveLength(2);
+    expect(slots[0]?.width).toBeLessThan(WIDE_LAYOUT.execution.width / 2);
+  });
+});

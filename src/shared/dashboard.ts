@@ -1,0 +1,132 @@
+import type { AttemptRecord, ProjectBinding, RouteDecision, TaskRecord, TaskSnapshot } from '../core/types.ts';
+
+export const LOCAL_MEMBER_ID = 'member-local';
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: 'owner' | 'member' | 'viewer';
+}
+
+export interface ChannelSummary {
+  id: string;
+  name: string;
+  teamId: string;
+  project: ProjectBinding;
+  memberIds: string[];
+  canPost: boolean;
+}
+
+export interface ProjectStateSummary {
+  channel: ChannelSummary;
+  activeTasks: TaskRecord[];
+  recentTasks: TaskRecord[];
+}
+
+export const DEMO_SCENARIOS = [
+  { id: 'workshop', category: '需求开发 · 并行准备', label: '周末工作坊活动页', deliverable: '可离线打开的网页与验收记录（ZIP）',
+    request: '帮社区做一张周末工作坊活动页。列出各场的剩余名额，让读者能只看还有位置的场次。满员和超额预约都要算满员。',
+    variants: [{ id: 'weekend', label: '三场活动的预约表' }] },
+  { id: 'research', category: '深度调研 · 并行检索', label: '巡展登记系统的数据库选型', deliverable: '带来源、选型建议和待验证问题的报告（Markdown）',
+    request: '巡展现场只有一台离线笔记本，总部却有多位同事同时更正登记。请比较 SQLite 和 PostgreSQL，说明两处各适合什么方案，并给出依据。',
+    variants: [{ id: 'full', label: '完整调研 · 5 次执行额度' }, { id: 'limited', label: '会前速查 · 3 次执行额度' }] },
+  { id: 'invoices', category: '采购运营', label: '核对展会物料的采购发票', deliverable: '供财务复核的明细表（Markdown）',
+    request: '请把本次展会的采购单、收货单和发票逐笔核对。列明数量、金额与单据号，有未能核实的款项就暂缓提交整批复核清单。',
+    variants: [{ id: 'partial', label: '现场资料 · 缺一张收货单' }, { id: 'complete', label: '补齐收货单后的资料' }] },
+] as const;
+
+export type DemoScenario = (typeof DEMO_SCENARIOS)[number]['id'];
+export type PublicAttempt = Omit<AttemptRecord, 'leaseOwner' | 'leaseToken' | 'context'>;
+
+export interface DashboardRun extends Omit<TaskSnapshot, 'attempts'> {
+  attempts: PublicAttempt[];
+  runnerActive: boolean;
+  runnerError: string | null;
+}
+
+export interface CreatedRun {
+  task: TaskRecord;
+}
+
+export type ChatMode = 'content' | 'code';
+
+export interface ChatTurn {
+  id: string;
+  requestId: string;
+  prompt: string;
+  mode: ChatMode;
+  channelId?: string;
+  taskId?: string;
+  requestedBy: string;
+  project?: ProjectBinding;
+  createdAt: string;
+  planner?: { model: string; reportedModel?: string; totalTokens: number | null };
+  reply?: { kind: 'clarify' | 'error' | 'cancelled'; text: string };
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  channelId?: string;
+  updatedAt: string;
+  turns: ChatTurn[];
+}
+
+export type ConversationSummary = Omit<Conversation, 'turns'>;
+export interface ConversationView extends Omit<Conversation, 'turns'> {
+  turns: (ChatTurn & { task: TaskRecord | null; planning: boolean })[];
+}
+
+export const MODEL_ROLES = ['planner', 'writer', 'reviewer', 'codex'] as const;
+export type ModelRole = (typeof MODEL_ROLES)[number];
+
+export interface ModelBinding {
+  upstreamId: string;
+  model: string;
+}
+
+export type ModelBindings = Record<ModelRole, ModelBinding | null>;
+
+export function bindingFor(models: ModelBindings, role: ModelRole): ModelBinding | null {
+  if (role === 'writer') return models.writer ?? models.planner;
+  if (role === 'reviewer') return models.reviewer ?? models.writer ?? models.planner;
+  return models[role];
+}
+
+export interface UpstreamConnection {
+  id: string;
+  baseUrl: string;
+  apiKey?: string;
+}
+
+export const MAX_TEXT_TIMEOUT_SECONDS = 300;
+
+export interface UpstreamInput extends UpstreamConnection {
+  name: string;
+  textTimeoutSeconds?: number;
+  agentTimeoutSeconds?: number;
+}
+
+export interface ModelConnection extends UpstreamConnection {
+  model: string;
+}
+
+export interface UpstreamSettings extends Omit<UpstreamInput, 'apiKey'> {
+  hasApiKey: boolean;
+}
+
+export interface ProviderSettingsInput {
+  upstreams: UpstreamInput[];
+  models: ModelBindings;
+}
+
+export interface ProviderSettings {
+  upstreams: UpstreamSettings[];
+  models: ModelBindings;
+}
+
+export interface RoutedRequest {
+  route: RouteDecision;
+  channelId?: string;
+  project?: ProjectBinding;
+}

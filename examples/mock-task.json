@@ -1,0 +1,26 @@
+{
+  "id": "mock-demo",
+  "goal": "Validate a three-ticket workflow with one retry",
+  "budget": { "maxAttempts": 4, "maxTokens": 4000 },
+  "tickets": [
+    {
+      "id": "prepare",
+      "objective": "Prepare the sample input",
+      "acceptance": [{ "id": "input-ready", "description": "The sample input is ready" }]
+    },
+    {
+      "id": "process",
+      "objective": "Process the sample input",
+      "dependencies": ["prepare"],
+      "acceptance": [{ "id": "output-ready", "description": "The sample output is ready" }],
+      "mock": { "outcomes": ["failure", "success"] }
+    },
+    {
+      "id": "check",
+      "objective": "Check the completed workflow",
+      "dependencies": ["prepare", "process"],
+      "requiredCapabilities": ["review"],
+      "acceptance": [{ "id": "workflow-checked", "description": "Both prior outputs pass the final check" }]
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+import type { ExecutionResource } from './resources.ts';
+import type {
+  ArtifactRef,
+  AttemptRecord,
+  AttemptResult,
+  AttemptResultInput,
+  Candidate,
+  DecisionProposal,
+  DeliverySource,
+  Profile,
+  ProjectBinding,
+  TicketSpec,
+} from './types.ts';
+
+export interface Handoff {
+  ticketId: string;
+  attemptId: string;
+  summary: string;
+  artifacts: ArtifactRef[];
+  unresolvedIssues: string[];
+  output?: string;
+}
+
+export interface ContextPacket {
+  goal: string;
+  request?: string;
+  handoffs: Handoff[];
+  baseDelivery?: DeliverySource;
+  documents?: ContextDocument[];
+}
+
+export interface ContextReference {
+  path: string;
+  sha256: string;
+  kind: 'instruction' | 'knowledge' | 'memory' | 'skill';
+  selection: 'directory' | 'ticket';
+}
+
+export interface ContextDocument extends ContextReference {
+  content: string;
+}
+
+export interface WorkspaceBinding {
+  project?: ProjectBinding;
+  directory: string;
+  baseDelivery?: DeliverySource;
+  revision: string;
+}
+
+export interface AssemblySnapshot {
+  resources: Partial<Record<ExecutionResource, string[]>>;
+  workspace?: WorkspaceBinding;
+  documents: ContextReference[];
+}
+
+export interface ExecutionSpec {
+  taskId: string;
+  attemptId: string;
+  attemptNo: number;
+  sessionId: string;
+  ticket: TicketSpec;
+  profile: Profile;
+  context: ContextPacket;
+  assembly?: AssemblySnapshot;
+}
+
+export interface Executor {
+  run(spec: ExecutionSpec, signal: AbortSignal, recordActivity?: (activity: AgentActivity) => void): Promise<AttemptResultInput>;
+  cancel(attemptId: string): Promise<void>;
+}
+
+export type AgentActivity = { summary: string } & (
+  | { kind: 'request' | 'response' | 'session' | 'command' | 'files'; sessionId?: string; model?: string; exitCode?: number }
+  | { kind: 'resource'; resource: ExecutionResource; access: 'read' | 'write'; count?: number; simulated?: true }
+);
+
+export interface DecisionInput {
+  taskId: string;
+  stateVersion: number;
+  candidates: readonly Candidate[];
+}
+
+export interface DecisionEngine {
+  decide(input: DecisionInput, signal: AbortSignal): Promise<DecisionProposal>;
+}
+
+export interface Verification {
+  outcome: 'passed' | 'failed' | 'unknown';
+  reasons: string[];
+}
+
+export interface Verifier {
+  verify(ticket: TicketSpec, result: AttemptResult, signal: AbortSignal, attempt: AttemptRecord): Promise<Verification>;
+}
