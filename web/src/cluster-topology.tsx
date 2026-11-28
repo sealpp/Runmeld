@@ -1,6 +1,6 @@
-import { Bot, CornerUpLeft, Database, Focus, Layers, Maximize2, Minimize2, Radio, Workflow } from 'lucide-react';
-import { useId, useState } from 'react';
-import type { ReactNode } from 'react';
+import { Bot, CircleAlert, CirclePause, CornerUpLeft, Database, Focus, Layers, LoaderCircle, Maximize2, Minimize2, Radio, Workflow, X } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { ClusterItem } from '../../src/shared/cluster.ts';
 import { WIDE_LAYOUT, assemblyResourcePath, dispatchPath, reportPath, resourcePath } from './architecture-layout.ts';
 import type { Box, Module } from './architecture-layout.ts';
@@ -25,9 +25,15 @@ function Tile({ box, children }: { box: Box; children: ReactNode }) {
 }
 
 function LivePacket({ path, taskId, age }: { path: string; taskId: string; age: number }) {
-  const [delay] = useState(() => -Math.max(0, age));
-  return <circle className="cluster-packet" r={4.5} fill={taskColor(taskId)} stroke="white" strokeWidth={1.5}
-    style={{ offsetPath: `path('${path}')`, animationDelay: `${delay}ms` }}><title>任务 #{taskId.slice(-6)}</title></circle>;
+  const [delay] = useState(() => -Math.min(1600, Math.max(0, age)));
+  return <circle className="cluster-packet" r={4.5} fill={taskColor(taskId)} stroke="white" strokeWidth={1.5}>
+    <title>{`任务 #${taskId.slice(-6)}`}</title>
+    <animateMotion path={path} dur="1.6s" begin={`${delay}ms`} repeatCount="indefinite" />
+  </circle>;
+}
+
+function workerIcon(status: 'ASSIGNED' | 'RUNNING') {
+  return status === 'RUNNING' ? LoaderCircle : CirclePause;
 }
 
 export function ClusterTopology({ view, focused, focus, connected, wide, toggleWidth, scope }: {
@@ -37,15 +43,20 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
   const marker = useId();
   const count = view.workers.length;
   const descriptions: Record<Module, string> = {
-    input: '接收频道请求', planner: view.planning ? `${view.planning} 项规划中` : '意图与拆票',
-    context: focused ? focused.goal : `${view.taskCount} 个任务记录`, controller: view.verifying ? `${view.verifying} 张票在验收` : `${view.ready} 张票待派发`,
-    assembler: '按票据选配资源', delivery: `${view.completed} 项已交付`,
+    input: '在线入口', planner: view.planning ? `${view.planning} 项规划中` : '待命',
+    context: focused ? focused.goal : `${view.taskCount} 项任务`, controller: view.verifying ? `${view.verifying} 张票验收中` : `${view.ready} 张票待派发`,
+    assembler: '配置生成', delivery: `${view.completed} 项完成`,
   };
   const activeEdges = connected ? view.routes : new Map<string, never[]>();
   const resources = new Set(connected ? view.recent.map((event) => event.resource) : []);
-  const visibleWorkers = view.workers.slice(0, 4);
-  const poolHeight = Math.max(layout.execution.height, 64 + visibleWorkers.length * 34);
-  const poolBox = { ...layout.execution, height: poolHeight };
+  const poolBox = layout.execution;
+  const [poolOpen, setPoolOpen] = useState(false);
+  useEffect(() => {
+    if (!poolOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setPoolOpen(false); };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [poolOpen]);
   return <section className="panel cluster-topology" aria-label="共享架构">
     <header className="panel-header"><div className="panel-heading"><Workflow size={17} /><h2>共享架构</h2></div>
       <div className="cluster-map-actions">{focused ? <button className="scope-reset" type="button" onClick={() => focus(null)}><CornerUpLeft size={13} />返回全部任务</button>
@@ -54,6 +65,7 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
           {wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button></div>
     </header>
     <div className="cluster-plot">
+      <div className="cluster-map-stage">
       <svg viewBox="-14 -12 1148 462" className="cluster-map" aria-label="工作集群拓扑" role="group">
         <defs>{['idle', 'live'].map((state) => <marker key={state} id={`${marker}-${state}`} viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4" orient="auto">
           <path d="M1 1L7 4L1 7" fill="none" stroke={state === 'live' ? '#0b8065' : '#83998c'} strokeWidth="1.4" />
@@ -79,19 +91,30 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
           </div></Tile>;
         })}
         <Tile box={layout.resourceArea}><div className="cluster-resources"><strong><Database size={19} />资源与存储</strong>
-          <div className="cluster-resource-grid">{Object.entries(RESOURCES).map(([key, { icon: Icon, label, available }]) => <span key={key}
-            title={available ? label : `${label}（设计节点）`} data-live={[...resources].some((resource) => resource === key) || undefined}>
-            <Icon size={16} />{label}{!available && <small>设计</small>}</span>)}</div>
+          <div className="cluster-resource-grid">{Object.entries(RESOURCES).map(([key, { icon: Icon, label }]) => <span key={key}
+            title={label} data-live={[...resources].some((resource) => resource === key) || undefined}>
+            <Icon size={16} />{label}</span>)}</div>
         </div></Tile>
         <Tile box={poolBox}><div className="cluster-pool" data-live={connected && count > 0 || undefined}>
-          <strong><Bot size={20} />执行器池 <b>{count}</b></strong>
-          {count ? <div className="cluster-worker-list">{visibleWorkers.map((worker) => <button key={`${worker.taskId}:${worker.id}`} type="button" data-task-id={worker.taskId}
-            onClick={() => focus(worker.taskId)} title={`${worker.goal} · ${worker.objective} · ${worker.profile}`}>
-            <i aria-hidden="true" style={{ backgroundColor: taskColor(worker.taskId) }} /><span>{worker.goal}</span><code>#{worker.taskId.slice(-6)} · {worker.ticketId}</code><Focus size={14} />
-          </button>)}{count > visibleWorkers.length && <small>另有 {count - visibleWorkers.length} 个实例</small>}</div>
-            : <p>等待票据派发</p>}
+          <button type="button" className="cluster-pool-trigger" aria-expanded={poolOpen} aria-controls="cluster-worker-popover"
+            onClick={() => setPoolOpen((open) => !open)} onContextMenu={(event) => { event.preventDefault(); setPoolOpen(true); }}>
+            <span className="cluster-pool-title"><Bot size={20} />执行器池</span><b>{count}</b>{count > 0 && <span className="cluster-pool-orbit" aria-hidden="true"><i /><i /><i /></span>}
+          </button>
+          <p className="cluster-pool-summary">{count ? '正在承载票据执行' : '等待票据派发'}</p>
         </div></Tile>
       </svg>
+      {poolOpen && <div id="cluster-worker-popover" className="cluster-popover cluster-worker-popover" role="dialog" aria-label="活跃执行器">
+        <header><div><span className="cluster-popover-kicker">LIVE EXECUTION</span><h3>活跃执行器</h3></div><button type="button" className="icon-control" aria-label="关闭执行器面板" onClick={() => setPoolOpen(false)}><X size={16} /></button></header>
+        {count ? <ul>{view.workers.map((worker) => { const Icon = workerIcon(worker.status); return <li key={`${worker.taskId}:${worker.id}`}>
+          <button type="button" onClick={() => { focus(worker.taskId); setPoolOpen(false); }} title={`${worker.goal} · ${worker.objective} · ${worker.profile}`}>
+            <span className="cluster-popover-worker-icon" style={{ '--task-color': taskColor(worker.taskId) } as CSSProperties}><Icon size={15} className={worker.status === 'RUNNING' ? 'spin' : undefined} /></span>
+            <span className="cluster-popover-worker-copy"><strong>{worker.objective}</strong><small>{worker.goal}</small></span>
+            <code>#{worker.taskId.slice(-6)}</code><Focus size={14} />
+          </button>
+        </li>; })}</ul> : <div className="cluster-popover-empty"><CircleAlert size={18} /><span>当前没有活跃执行器</span></div>}
+        <footer><span><LoaderCircle size={13} className="spin" />实时状态</span><small>每次状态更新都会重新计算</small></footer>
+      </div>}
+      </div>
     </div>
     <footer className="cluster-map-footer"><span><Radio size={14} />最近流转</span>{view.lastEvent
       ? <><time>{clock.format(new Date(view.lastEvent.createdAt))}</time><button type="button" onClick={() => focus(view.lastEvent!.taskId)}><code style={{ color: taskColor(view.lastEvent.taskId) }}>#{view.lastEvent.taskId.slice(-6)}</code> {EVENTS[view.lastEvent.type].label}{view.lastEvent.ticketId && ` · ${view.lastEvent.ticketId}`}</button></>

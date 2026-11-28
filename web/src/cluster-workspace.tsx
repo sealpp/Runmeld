@@ -1,4 +1,4 @@
-import { Activity, ArrowDownToLine, ArrowLeft, Bot, CheckCheck, CircleAlert, CornerUpRight, Focus, FolderCode, GitBranch, Hash, Inbox, Layers, ListChecks, LoaderCircle, MessageCircle, Radio, ScanLine, Settings2, Workflow, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, ArrowLeft, Bot, CheckCheck, CircleAlert, CircleCheck, CornerUpRight, Focus, FolderCode, GitBranch, Hash, Inbox, Layers, ListChecks, LoaderCircle, MessageCircle, Radio, ScanLine, Settings2, Workflow, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CLUSTER_HISTORY_LIMIT } from '../../src/shared/cluster.ts';
@@ -20,6 +20,15 @@ function sourceLabel(item: ClusterItem) {
   return item.kind === 'task' && item.simulated ? '本地模拟' : item.projectId ?? '工作区';
 }
 
+function workIcon(item: ClusterItem) {
+  if (item.kind === 'request') {
+    if (item.status === 'PLANNING') return LoaderCircle;
+    if (item.status === 'CLARIFY') return CircleAlert;
+    return CircleCheck;
+  }
+  return statusView(item.status, item.reason).icon;
+}
+
 function runUrl(id: string, origin: string, view = 'replay') {
   return `${origin === 'examples' ? '/examples' : ''}/runs/${encodeURIComponent(id)}?${new URLSearchParams({ from: origin, view })}`;
 }
@@ -34,8 +43,8 @@ function Queue({ items, focus, selected, ready, channels }: { items: ClusterItem
       const state = workState(item);
       return <li key={item.id}><button type="button" className={`cluster-row tone-${state.tone}`} aria-pressed={selected === item.id}
         onClick={() => focus(item.id)} title={item.goal}>
-        <span className="task-beacon" aria-hidden="true" /><span className="cluster-row-main"><strong>{item.goal}</strong>
-          <small><span>{state.label}</span><span>{item.kind === 'task' ? `${item.tickets.completed}/${item.tickets.total} 票` : '入口请求'}</span>
+        {(() => { const Icon = workIcon(item); return <span className={`cluster-status-glyph${state.group === 'active' ? ' is-live' : ''}`} role="img" aria-label={state.label} title={state.label}><Icon size={15} /></span>; })()}<span className="cluster-row-main"><strong>{item.goal}</strong>
+          <small><span>{item.kind === 'task' ? `${item.tickets.completed}/${item.tickets.total} 票` : '入口请求'}</span>
             {item.channelId && channels && <span className="queue-channel"># {channels.find(({ id }) => id === item.channelId)?.name ?? item.projectId}</span>}<code style={{ color: taskColor(item.id) }}>#{item.id.slice(-6)}</code></small>
         </span><Focus size={13} className="row-focus" /></button></li>;
     })}</ul> : <div className="cluster-empty"><Inbox size={24} /><p>{!ready ? '等待读取任务' : group === 'all' ? '等待首个请求' : '此状态下暂无任务'}</p></div>}
@@ -96,7 +105,7 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
       {channel?.description && <p>{channel.description}</p>}</div>
       {channel && <button className="button button-secondary" type="button" onClick={onEdit}><Settings2 size={15} />频道设置</button>}</header>
     {error && <p className="notice notice-danger" role="alert">{error} {snapshot && '显示上次读取的状态。'}</p>}
-    <dl className="cluster-metrics" aria-label="当前范围的运行指标">{metrics.map(({ label, value, unit, icon: Icon, style }) => <div key={label} data-metric={style}>
+    <dl className="cluster-metrics" aria-label="当前范围的运行指标">{metrics.map(({ label, value, unit, icon: Icon, style }) => <div key={label} data-metric={style} data-active={value > 0 || undefined}>
       <dt><Icon size={16} />{label}</dt><dd>{snapshot ? value : '—'} <small>{unit}</small></dd></div>)}</dl>
     <div className="cluster-layout" data-wide={wide || undefined}><div className="cluster-primary">
       {focused && <div className="cluster-focus-strip"><Focus size={14} /><span>聚焦</span><strong>{focused.goal}</strong><button type="button" onClick={() => focus(null)} aria-label="显示全部任务"><X size={14} /></button></div>}
