@@ -8,7 +8,7 @@
 
 A task-centric runtime for composing, scheduling, and executing heterogeneous AI capabilities with isolated context and verifiable outcomes.
 
-Describe a project task in the local workspace. Runmeld accepts text and file attachments through one project entry, decides whether it starts a new task or continues an existing one, chooses the delivery path, plans the work, assigns each ticket to a configured model, and returns publishable text or a downloadable Codex project. Open the activity record to inspect ticket dependencies, execution profiles, route context, and event replay.
+The workspace opens on **集群总览**, a live view of planning requests, tasks, and active executors across the local workspace. Open **统一输入** beside the map to submit work. Select a queue item to focus the map on that task, then open its replay, ticket list, or dependency graph. **并行演示** runs two local scenarios together so you can follow their tickets through the shared architecture.
 
 ## Quick Start
 

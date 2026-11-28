@@ -1,6 +1,6 @@
 import { Background, BaseEdge, Controls, ReactFlow, ViewportPortal } from '@xyflow/react';
 import type { Node, NodeProps } from '@xyflow/react';
-import { Archive, ArrowRight, BookOpen, Bot, Brain, Check, ChevronRight, CircleAlert, Cpu, Database, FileDiff, FileOutput, FolderCode, Layers, LayoutGrid, Library, ListChecks, ListTree, LogIn, MessageSquareText, Network, Package, PackageCheck, Plug, RotateCcw, Target, Ticket, Workflow, Wrench, X } from 'lucide-react';
+import { Archive, ArrowRight, Bot, Check, ChevronRight, CircleAlert, Cpu, Database, FileDiff, FileOutput, Layers, LayoutGrid, Library, ListChecks, ListTree, LogIn, MessageSquareText, Package, PackageCheck, RotateCcw, Target, Ticket, Workflow, X } from 'lucide-react';
 import { useId } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { ExecutionResource } from '../../src/core/resources.ts';
@@ -8,6 +8,7 @@ import type { TaskStatus, TicketRecord } from '../../src/core/types.ts';
 import type { PublicAttempt } from '../../src/shared/dashboard.ts';
 import { WIDE_LAYOUT, assemblyResourcePath, dispatchPath, executorSlots, reportPath, resourcePath } from './architecture-layout.ts';
 import type { Box, Module } from './architecture-layout.ts';
+import { MODULES, RESOURCES } from './flow-symbols.ts';
 import { ExecutorAssembly } from './executor-assembly.tsx';
 import { StatusIcon, TicketStatusKey } from './status-icon.tsx';
 import { eventLabel, EVENTS, reasonText, statusView } from './labels.ts';
@@ -27,26 +28,6 @@ const SYMBOL_LABELS = {
   service: { label: '模型服务', icon: Cpu },
   packet: { label: '数据包', icon: Package },
 } as const;
-type SymbolKind = keyof typeof SYMBOL_LABELS;
-
-const MODULES = {
-  input: { icon: LogIn, description: '接收请求', kind: 'port' },
-  planner: { icon: Workflow, description: '拆分任务', kind: 'module' },
-  context: { icon: Archive, description: '', kind: 'state' },
-  controller: { icon: Network, description: '派发与验收', kind: 'module' },
-  assembler: { icon: Layers, description: '为票据组装执行配置', kind: 'module' },
-  delivery: { icon: PackageCheck, description: '交付产物', kind: 'port' },
-} satisfies Record<Module, { icon: typeof Bot; description: string; kind: SymbolKind }>;
-
-const RESOURCES = {
-  workspace: { icon: FolderCode, label: '项目工作区', available: true, kind: 'storage' },
-  models: { icon: Cpu, label: '模型提供方', available: true, kind: 'service' },
-  tools: { icon: Wrench, label: '工具库', available: true, kind: 'library' },
-  mcp: { icon: Plug, label: 'MCP 库', available: false, kind: 'library' },
-  skills: { icon: BookOpen, label: 'Skill 库', available: true, kind: 'library' },
-  agents: { icon: Bot, label: 'Agent 配置', available: true, kind: 'library' },
-  memory: { icon: Brain, label: '记忆库', available: true, kind: 'storage' },
-} satisfies Record<ExecutionResource, { icon: typeof Bot; label: string; available: boolean; kind: SymbolKind }>;
 
 const PACKETS = {
   request: { icon: MessageSquareText, label: '请求内容' },

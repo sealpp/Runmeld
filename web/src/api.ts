@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
 import type { TaskRecord } from '../../src/core/types.ts';
+import type { ClusterSnapshot } from '../../src/shared/cluster.ts';
 import type { AttachmentRef, ChannelSummary, ChatMode, ConversationSummary, ConversationView, CreatedRun, DashboardRun, DemoScenario, ModelConnection, ModelRole, ProviderSettings, ProviderSettingsInput, UpstreamConnection } from '../../src/shared/dashboard.ts';
 
 async function request<Result>(path: string, init?: RequestInit): Promise<Result> {
@@ -18,6 +19,29 @@ function taskPath(id: string): string {
 
 export function listTasks(signal?: AbortSignal): Promise<TaskRecord[]> {
   return request('/tasks', { signal });
+}
+
+export function useCluster() {
+  const [snapshot, setSnapshot] = useState<ClusterSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const control = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const next = await request<ClusterSnapshot>('/cluster', { signal: control.signal });
+        if (!control.signal.aborted) { setSnapshot(next); setError(null); }
+      } catch (failure) {
+        if (!control.signal.aborted) setError(errorText(failure));
+      } finally {
+        if (!control.signal.aborted) timer = setTimeout(refresh, document.hidden ? 4000 : 850);
+      }
+    }
+    void refresh();
+    return () => { control.abort(); clearTimeout(timer); };
+  }, [revision]);
+  return { snapshot, error, refresh: () => setRevision((value) => value + 1) };
 }
 
 export function startDemo(scenario: DemoScenario, variant: string): Promise<CreatedRun> {

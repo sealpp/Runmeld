@@ -19,10 +19,11 @@ export function RunPage() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const chat = params.get('chat');
+  const fromCluster = params.get('from') === 'cluster';
   const requestedView = params.get('view');
   const view = requestedView === 'graph' || requestedView === 'list' ? requestedView : 'replay';
   return <div className="main-content run-page">
-    {id && <RunRecord key={id} id={id} view={view} chat={chat} autoPlay={params.get('play') === '1'} startAtParallel={params.get('at') === 'parallel'} setView={(next) => {
+    {id && <RunRecord key={id} id={id} view={view} chat={chat} fromCluster={fromCluster} autoPlay={params.get('play') === '1'} startAtParallel={params.get('at') === 'parallel'} setView={(next) => {
       const updated = new URLSearchParams(params);
       if (next === 'replay') updated.delete('view');
       else updated.set('view', next);
@@ -31,7 +32,7 @@ export function RunPage() {
   </div>;
 }
 
-function RunRecord({ id, view, chat, autoPlay, startAtParallel, setView }: { id: string; view: RunView; chat: string | null; autoPlay: boolean; startAtParallel: boolean; setView: (view: RunView) => void }) {
+function RunRecord({ id, view, chat, fromCluster, autoPlay, startAtParallel, setView }: { id: string; view: RunView; chat: string | null; fromCluster: boolean; autoPlay: boolean; startAtParallel: boolean; setView: (view: RunView) => void }) {
   const { run, reconnecting, error } = useRun(id);
   const [selectedCursor, setCursor] = useState<number | null | undefined>(startAtParallel ? undefined : autoPlay ? 0 : null);
   const [selection, select] = useState<string>();
@@ -47,7 +48,9 @@ function RunRecord({ id, view, chat, autoPlay, startAtParallel, setView }: { id:
   }
 
   const scenario = DEMO_SCENARIOS.find(({ id }) => id === run?.task.demo?.scenario);
-  const back = <Link className="text-link page-back" to={scenario ? '/examples' : chat ? `/chats/${encodeURIComponent(chat)}` : '/'}><ArrowLeft size={15} />{scenario ? '返回场景演示' : '返回对话'}</Link>;
+  const back = fromCluster || (!scenario && !chat)
+    ? <Link className="text-link page-back" to={`/?focus=${encodeURIComponent(id)}`}><ArrowLeft size={15} />返回集群总览</Link>
+    : <Link className="text-link page-back" to={chat ? `/chats/${encodeURIComponent(chat)}` : '/examples'}><ArrowLeft size={15} />{chat ? '返回输入记录' : '返回场景演示'}</Link>;
   if (error) return <>{back}<p className="notice notice-danger" role="alert">{error}</p></>;
   if (!run) return <>{back}<p className="chat-status"><LoaderCircle className="spin" size={16} />正在读取运行记录</p></>;
   const cursor = selectedCursor === undefined ? replaySteps(run).find((step) => step.parallelMilestone === 'overlap')?.position ?? null : selectedCursor;
