@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openLocalDashboard } from '../src/server/local.ts';
 import { makePlan } from '../src/server/planner.ts';
 import { SettingsStore } from '../src/server/settings.ts';
 import type { ChatMode, ConversationView, CreatedRun, DashboardRun, DemoScenario, ProviderSettings } from '../src/shared/dashboard.ts';
+import type { ClusterSnapshot } from '../src/shared/cluster.ts';
+import { clusterView, workState } from '../web/src/cluster-model.ts';
 import { WIDE_LAYOUT, executorSlots } from '../web/src/architecture-layout.ts';
 import { reasonText } from '../web/src/labels.ts';
 import { assemblySources, executorFrames, resourceAccess, replayFrame, replaySteps } from '../web/src/replay.ts';
@@ -56,6 +58,46 @@ async function waitForTurn(conversationId: string) {
   }
   throw new Error('Conversation did not reach an outcome');
 }
+
+describe('shared execution cluster', () => {
+  const cluster = () => api<ClusterSnapshot>('/cluster');
+
+  it('sees inputs before task creation and distinguishes a cancelled plan from an active planner', async () => {
+    expect(await cluster()).toMatchObject({ items: [], events: [] });
+    await api('/settings', gateway.config, 'PUT');
+    gateway.stalledModels.add('fixture-planner');
+    const first = await send('规划一篇文章');
+    const second = await send('规划另一份报告');
+    const planning = await cluster();
+    expect(clusterView(planning)).toMatchObject({ planning: 2, taskCount: 0, workers: [] });
+    expect(JSON.stringify(planning)).not.toContain('规划一篇文章');
+    await api(`/conversations/${first.id}/cancel`, {});
+    await waitForTurn(first.id);
+    const observed = await cluster();
+    expect(clusterView(observed)).toMatchObject({ planning: 1 });
+    expect(observed.items.find(({ id }) => id === first.turns[0]!.id)).toMatchObject({ status: 'CANCELLED', kind: 'request' });
+    expect(observed.items.find(({ id }) => id === second.turns[0]!.id)).toMatchObject({ status: 'PLANNING', kind: 'request' });
+  });
+
+  it('shows workers from independent tasks together and releases only the cancelled task’s instance', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    gateway.stalledModels.add('fixture-writer');
+    const requests = await Promise.all([send('第一篇文章'), send('第二篇文章')]);
+    const [first, second] = requests.map(({ turns }) => turns[0]!.id) as [string, string];
+    await vi.waitFor(async () => expect(clusterView(await cluster()).workers).toHaveLength(2));
+    const both = await cluster();
+    expect(clusterView(both)).toMatchObject({ planning: 0, running: 2, taskCount: 2 });
+    expect(clusterView(both).workers.map(({ taskId }) => taskId).sort()).toEqual([first, second].sort());
+    expect(clusterView(both, second).workers).toMatchObject([{ taskId: second, ticketId: 'outline' }]);
+    expect(new Set(both.events.map(({ taskId }) => taskId))).toEqual(new Set([first, second]));
+    expect(JSON.stringify(both)).not.toMatch(/leaseToken|apiKey|baseUrl|fixture-chat-key/);
+    await api(`/tasks/${first}/cancel`, {});
+    await waitForTurn(requests[0]!.id);
+    const remaining = await cluster();
+    expect(clusterView(remaining).workers).toMatchObject([{ taskId: second }]);
+    expect(workState(remaining.items.find(({ id }) => id === first)!)).toMatchObject({ group: 'ended' });
+  });
+});
 
 describe('upstream settings', () => {
   it('loads the catalog with a draft key or the saved key for the same upstream and URL', async () => {

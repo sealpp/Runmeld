@@ -96,6 +96,7 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
     await next();
   });
 
+  api.get('/cluster', (context) => context.json(store.cluster((id) => conversations.isPlanning(id))));
   api.get('/tasks', (context) => context.json(store.list().reverse()));
   api.get('/tasks/:id', (context) => context.json(inspect(context.req.param('id'))));
   api.get('/projects', (context) => context.json({ projects: files.projectIds() }));

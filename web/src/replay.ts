@@ -53,6 +53,10 @@ const TRANSFERS: Record<EventType, Transfer> = {
   CANCEL_PROPAGATION_FAILED: { stage: 'controller', from: 'executor' },
 };
 
+export function clusterTransfer(type: EventType): Transfer {
+  return type === 'TASK_CREATED' ? { from: 'planner', stage: 'context' } : TRANSFERS[type];
+}
+
 export interface ReplayStep extends Transfer {
   event: EventRecord;
   position: number;

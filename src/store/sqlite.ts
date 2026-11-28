@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { LeaseBusyError, LeaseLostError, NotFoundError, RunmeldError } from '../core/errors.ts';
 import type { EventRecord, TaskRecord, TaskSnapshot, TaskState } from '../core/types.ts';
 import type { Conversation, ConversationSummary } from '../shared/dashboard.ts';
+import { readCluster } from './cluster.ts';
 
 export type EventInput = Pick<EventRecord, 'id' | 'type'> &
   Partial<Pick<EventRecord, 'ticketId' | 'attemptId' | 'payload'>>;
@@ -97,6 +98,10 @@ export class SqliteStore {
 
   listProjectTasks(projectId: string): TaskRecord[] {
     return this.list().filter((task) => task.project?.id === projectId);
+  }
+
+  cluster(isPlanning: (id: string) => boolean) {
+    return this.#transaction(() => readCluster(this.#database, isPlanning, Date.now()), 'BEGIN');
   }
 
   inspect(taskId: string): TaskSnapshot {

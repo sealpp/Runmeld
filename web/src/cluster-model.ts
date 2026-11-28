@@ -1,0 +1,65 @@
+import type { ClusterItem, ClusterSnapshot } from '../../src/shared/cluster.ts';
+import { isTerminalTask } from '../../src/core/state-machine.ts';
+import { statusView } from './labels.ts';
+import { clusterTransfer } from './replay.ts';
+
+export type WorkGroup = 'active' | 'attention' | 'ended';
+
+export function workState(item: ClusterItem): { group: WorkGroup; label: string; tone: string } {
+  if (item.kind === 'request') {
+    if (item.status === 'PLANNING') return { group: 'active', label: '规划中', tone: 'live' };
+    if (item.status === 'CLARIFY') return { group: 'attention', label: '待澄清', tone: 'warning' };
+    return { group: item.status === 'FAILED' ? 'attention' : 'ended', ...statusView(item.status) };
+  }
+  if (!isTerminalTask(item.status) && item.status !== 'BLOCKED') {
+    if (item.runnerActive) return { group: 'active', ...statusView(item.status) };
+    return { group: 'attention', label: '待恢复', tone: 'warning' };
+  }
+  return { group: item.status === 'FAILED' || item.status === 'BLOCKED' ? 'attention' : 'ended', ...statusView(item.status) };
+}
+
+export function orderedWork(items: ClusterItem[]): ClusterItem[] {
+  const priority = { active: 0, attention: 1, ended: 2 };
+  return [...items].sort((left, right) => priority[workState(left).group] - priority[workState(right).group]
+    || right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id));
+}
+
+const TASK_COLORS = ['#09694e', '#465a9e', '#976018', '#086d82', '#89508e', '#985446'];
+
+export function taskColor(id: string): string {
+  const hash = [...id].reduce((value, character) => (Math.imul(value, 31) + character.charCodeAt(0)) >>> 0, 0);
+  return TASK_COLORS[hash % TASK_COLORS.length]!;
+}
+
+export function clusterView(snapshot: ClusterSnapshot, focusId?: string | null) {
+  const items = focusId ? snapshot.items.filter(({ id }) => id === focusId) : snapshot.items;
+  const tasks = items.filter((item) => item.kind === 'task');
+  const active = tasks.filter((task) => workState(task).group === 'active');
+  const planning = items.filter((item) => item.status === 'PLANNING').length;
+  const workers = active.flatMap((task) => task.executors.map((worker) => ({ ...worker, taskId: task.id, goal: task.goal, simulated: task.simulated })));
+  const ids = new Set(tasks.map(({ id }) => id));
+  const events = snapshot.events.filter((event) => ids.has(event.taskId));
+  const recent = events.filter((event) => Date.parse(snapshot.observedAt) - Date.parse(event.createdAt) <= 2500);
+  const routes = new Map<string, Set<string>>();
+  function record(key: string, id: string) {
+    const members = routes.get(key) ?? new Set<string>();
+    members.add(id);
+    routes.set(key, members);
+  }
+  for (const item of items) {
+    if (item.status === 'PLANNING' && Date.parse(snapshot.observedAt) - Date.parse(item.updatedAt) <= 2500) record('input:planner', item.id);
+  }
+  for (const { taskId, type, access } of recent) {
+    const { from, stage } = clusterTransfer(type);
+    if (from) record(`${from}:${stage}`, taskId);
+    if (type === 'ASSEMBLY_RESOLVED') record('resources:assembler', taskId);
+    if (access === 'read') record('resources:executor', taskId);
+    if (access === 'write') record('executor:resources', taskId);
+  }
+  return {
+    planning, running: active.length, workers, attention: items.filter((item) => workState(item).group === 'attention').length,
+    ready: active.reduce((total, task) => total + task.tickets.ready, 0), verifying: active.reduce((total, task) => total + task.tickets.verifying, 0),
+    completed: tasks.filter(({ status }) => status === 'COMPLETED').length, taskCount: tasks.length,
+    routes, recent, lastEvent: events[0],
+  };
+}

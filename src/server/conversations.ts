@@ -44,6 +44,10 @@ export class Conversations {
     }) };
   }
 
+  isPlanning(id: string): boolean {
+    return this.#planning.has(id);
+  }
+
   send(id: string | undefined, prompt: string, mode: ChatMode, config: ProviderConfig, channelId?: string | null, projectId?: string | null, requestedBy = LOCAL_MEMBER_ID, attachments?: AttachmentRef[]): ConversationView {
     const { planner, codex } = config.models;
     if (!planner || (mode === 'code' && !codex)) {
