@@ -1,4 +1,4 @@
-import { Activity, ArrowDownToLine, ArrowLeft, Bot, CheckCheck, CircleAlert, CircleCheck, CornerUpRight, Focus, FolderCode, GitBranch, Hash, Inbox, Layers, ListChecks, LoaderCircle, MessageCircle, Radio, ScanLine, Settings2, Workflow, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, ArrowLeft, Ban, Bot, CheckCheck, CircleAlert, CircleCheck, CornerUpRight, Focus, FolderCode, GitBranch, Hash, Inbox, Layers, ListChecks, LoaderCircle, MessageCircle, Radio, ScanLine, Settings2, Workflow, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CLUSTER_HISTORY_LIMIT } from '../../src/shared/cluster.ts';
@@ -24,6 +24,8 @@ function workIcon(item: ClusterItem) {
   if (item.kind === 'request') {
     if (item.status === 'PLANNING') return LoaderCircle;
     if (item.status === 'CLARIFY') return CircleAlert;
+    if (item.status === 'FAILED') return X;
+    if (item.status === 'CANCELLED') return Ban;
     return CircleCheck;
   }
   return statusView(item.status, item.reason).icon;
