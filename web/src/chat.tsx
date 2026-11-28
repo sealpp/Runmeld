@@ -4,21 +4,20 @@ import type { FormEvent } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Link } from 'react-router-dom';
-import type { AttachmentRef, ChannelSummary, ConversationSummary, ConversationView, DashboardRun, ProviderSettings } from '../../src/shared/dashboard.ts';
+import type { AttachmentRef, ChannelSummary, ConversationView, DashboardRun, ProviderSettings } from '../../src/shared/dashboard.ts';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
-import { cancelConversation, downloadUrl, errorText, listChannels, readConversation, sendMessage, uploadAttachment, useRun } from './api.ts';
+import { cancelConversation, downloadUrl, errorText, readConversation, sendMessage, uploadAttachment, useRun } from './api.ts';
 import { interruptionDetail, number, reasonText, statusView } from './labels.ts';
 
 function sleepingTask(turn: ConversationView['turns'][number] | undefined): boolean {
   return !!turn?.task && !isTerminalTask(turn.task.status) && turn.task.status !== 'BLOCKED';
 }
 
-export function ChatWorkspace({ id, visible, settings, onConversation }: {
-  id?: string; visible: boolean; settings: ProviderSettings | null; onConversation: (conversation: ConversationSummary) => void;
+export function ChatWorkspace({ id, channel, visible, settings, onConversation }: {
+  id?: string; channel?: ChannelSummary; visible: boolean; settings: ProviderSettings | null; onConversation: () => void;
 }) {
   const [chat, setChat] = useState<ConversationView | null>(null);
   const [draft, setDraft] = useState('');
-  const [channels, setChannels] = useState<ChannelSummary[]>([]);
   const [attachments, setAttachments] = useState<AttachmentRef[]>([]);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -28,7 +27,7 @@ export function ChatWorkspace({ id, visible, settings, onConversation }: {
   const [latestActive, setLatestActive] = useState<boolean | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const last = chat?.turns.at(-1);
-  const conversationId = id ?? chat?.id;
+  const conversationId = id;
 
   useEffect(() => {
     if (!visible || !conversationId) return;
@@ -37,7 +36,7 @@ export function ChatWorkspace({ id, visible, settings, onConversation }: {
     async function refresh() {
       if (!conversationId) return;
       try {
-        const update = await readConversation(conversationId, controller.signal);
+        const update = await readConversation(conversationId, controller.signal, channel?.id);
         if (!controller.signal.aborted) {
           setChat(update);
           setLoadError(null);
@@ -52,25 +51,12 @@ export function ChatWorkspace({ id, visible, settings, onConversation }: {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [conversationId, visible]);
+  }, [conversationId, channel?.id, visible]);
 
   const selectedMode = 'auto' as const;
-  const recentChannel = chat?.turns.findLast(({ channelId: value }) => value)?.channelId;
-  const selectedChannel = recentChannel ?? channels[0]?.id ?? '';
   const working = Boolean(last?.planning) || (latestActive ?? sleepingTask(last));
   const busy = sending || stopping || uploading || Boolean(id && !chat);
   const setupNeeded = settings !== null && !settings.models.planner;
-
-  useEffect(() => {
-    if (!visible) return;
-    const controller = new AbortController();
-    void listChannels(controller.signal).then(({ channels: next }) => {
-      if (!controller.signal.aborted) setChannels(next);
-    }, (failure) => {
-      if (!controller.signal.aborted) setError(errorText(failure));
-    });
-    return () => controller.abort();
-  }, [id, recentChannel, visible]);
 
   async function addFiles(files: FileList | null) {
     if (!files?.length) return;
@@ -88,16 +74,16 @@ export function ChatWorkspace({ id, visible, settings, onConversation }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const prompt = draft.trim();
-    if (!prompt || busy || setupNeeded) return;
+    if (!prompt || busy || working || setupNeeded || !channel?.canPost) return;
     setSending(true);
     setError(null);
     try {
-      const next = await sendMessage(prompt, selectedMode, working ? undefined : conversationId, selectedChannel || null, undefined, attachments);
-      onConversation(next);
+      const next = await sendMessage(prompt, selectedMode, conversationId, channel.id, undefined, attachments);
+      onConversation();
       setDraft('');
       setAttachments([]);
       setLatestActive(null);
-      setChat(next);
+      if (conversationId) setChat(next);
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -110,7 +96,7 @@ export function ChatWorkspace({ id, visible, settings, onConversation }: {
     setStopping(true);
     setError(null);
     try {
-      setChat(await cancelConversation(conversationId));
+      setChat(await cancelConversation(conversationId, channel?.id));
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -124,7 +110,6 @@ export function ChatWorkspace({ id, visible, settings, onConversation }: {
       {loadError && <p className="notice notice-danger" role="alert">{loadError}</p>}
       {!chat && !loadError && <p className="chat-status"><LoaderCircle className="spin" size={15} /> 正在读取对话</p>}
       {chat?.turns.map((turn) => <article key={turn.id} className="turn activity-entry" aria-label="事务输入记录">
-        {turn.channelId && <p className="chat-project"><FolderCode size={14} />频道 · {channels.find(({ id: value }) => value === turn.channelId)?.name ?? turn.channelId}</p>}
         <div className="user-message"><p>{turn.prompt}</p></div>
         {turn.attachments?.length ? <AttachmentList attachments={turn.attachments} /> : null}
         {turn.planning && <p className="chat-status" role="status"><LoaderCircle className="spin" size={17} />正在理解需求并制定任务计划</p>}
@@ -133,7 +118,7 @@ export function ChatWorkspace({ id, visible, settings, onConversation }: {
       </article>)}
     </div>}
 
-    <div className="composer-area">
+    {channel?.canPost ? <div className="composer-area">
       {setupNeeded && <div className="settings-callout">
         <span>选择 Planner 模型后即可开始处理事务。</span>
         <Link className="text-link" to="/settings">配置服务商 <ArrowRight size={14} /></Link>
@@ -141,7 +126,7 @@ export function ChatWorkspace({ id, visible, settings, onConversation }: {
       <form className="composer" onSubmit={(event) => { void submit(event); }}>
         <label className="sr-only" htmlFor="chat-prompt">输入需求</label>
         <textarea id="chat-prompt" ref={input} value={draft} maxLength={8000} rows={3}
-          placeholder={working ? '另一项需求也可以在这里提交…' : '描述你想处理的事情…'}
+          placeholder={conversationId ? '补充这条请求…' : `向 #${channel.name} 提交需求…`}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) event.currentTarget.form?.requestSubmit();
@@ -154,14 +139,14 @@ export function ChatWorkspace({ id, visible, settings, onConversation }: {
             {attachments.length > 0 && <span className="attachment-count">已附加 {attachments.length} 个文件</span>}
           </div>
           {working && conversationId && <button className="text-link" type="button" disabled={busy} onClick={() => { void stop(); }}><Square size={14} />停止本次请求</button>}
-          <button type="submit" className="button button-primary send-button" aria-label="发送需求" disabled={!draft.trim() || busy || setupNeeded}>
+          <button type="submit" className="button button-primary send-button" aria-label="发送需求" disabled={!draft.trim() || busy || working || setupNeeded}>
               {sending ? <LoaderCircle size={15} className="spin" /> : <ArrowUp size={17} />}发送
             </button>
         </div>
       </form>
       {error && <p className="notice notice-danger" role="alert">{error}</p>}
       {attachments.length > 0 && <AttachmentList attachments={attachments} remove={(id) => setAttachments((current) => current.filter((item) => item.id !== id))} />}
-    </div>
+    </div> : channel && <p className="channel-quiet">频道已归档，历史请求与交付仍可查看。</p>}
   </section>;
 }
 

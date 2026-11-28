@@ -40,26 +40,27 @@ export function clusterView(snapshot: ClusterSnapshot, focusId?: string | null) 
   const ids = new Set(tasks.map(({ id }) => id));
   const events = snapshot.events.filter((event) => ids.has(event.taskId));
   const recent = events.filter((event) => Date.parse(snapshot.observedAt) - Date.parse(event.createdAt) <= 2500);
-  const routes = new Map<string, Set<string>>();
-  function record(key: string, id: string) {
-    const members = routes.get(key) ?? new Set<string>();
-    members.add(id);
-    routes.set(key, members);
+  const routes = new Map<string, { key: string; taskId: string; createdAt: string }[]>();
+  function record(route: string, key: string, taskId: string, createdAt: string) {
+    const packets = routes.get(route) ?? [];
+    packets.push({ key, taskId, createdAt });
+    routes.set(route, packets);
   }
   for (const item of items) {
-    if (item.status === 'PLANNING' && Date.parse(snapshot.observedAt) - Date.parse(item.updatedAt) <= 2500) record('input:planner', item.id);
+    if (item.status === 'PLANNING' && Date.parse(snapshot.observedAt) - Date.parse(item.updatedAt) <= 2500) record('input:planner', item.id, item.id, item.updatedAt);
   }
-  for (const { taskId, type, access } of recent) {
+  for (const { seq, taskId, type, access, createdAt } of recent) {
     const { from, stage } = clusterTransfer(type);
-    if (from) record(`${from}:${stage}`, taskId);
-    if (type === 'ASSEMBLY_RESOLVED') record('resources:assembler', taskId);
-    if (access === 'read') record('resources:executor', taskId);
-    if (access === 'write') record('executor:resources', taskId);
+    const add = (route: string) => record(route, String(seq), taskId, createdAt);
+    if (from) add(`${from}:${stage}`);
+    if (type === 'ASSEMBLY_RESOLVED') add('resources:assembler');
+    if (access === 'read') add('resources:executor');
+    if (access === 'write') add('executor:resources');
   }
   return {
     planning, running: active.length, workers, attention: items.filter((item) => workState(item).group === 'attention').length,
     ready: active.reduce((total, task) => total + task.tickets.ready, 0), verifying: active.reduce((total, task) => total + task.tickets.verifying, 0),
     completed: tasks.filter(({ status }) => status === 'COMPLETED').length, taskCount: tasks.length,
-    routes, recent, lastEvent: events[0],
+    routes, recent, lastEvent: events[0], observedAt: snapshot.observedAt,
   };
 }

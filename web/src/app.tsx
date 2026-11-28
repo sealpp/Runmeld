@@ -1,9 +1,11 @@
-import { ChevronRight, FlaskConical, Network, PencilLine, Radio, Settings2 } from 'lucide-react';
+import { ChevronRight, FlaskConical, Hash, Network, Plus, Radio, Settings2 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
 import logo from '../../assets/logo.svg';
-import type { ProviderSettings } from '../../src/shared/dashboard.ts';
-import { getSettings, useCluster } from './api.ts';
+import type { ChannelSummary, ProviderSettings } from '../../src/shared/dashboard.ts';
+import { errorText, getSettings, listChannels, readConversation, useCluster } from './api.ts';
+import { ChannelDialog, channelUrl } from './channel-ui.tsx';
+import { ChatWorkspace } from './chat.tsx';
 import { ClusterWorkspace } from './cluster-workspace.tsx';
 import { Examples } from './examples.tsx';
 import { SettingsPage } from './settings.tsx';
@@ -12,12 +14,36 @@ const RunPage = lazy(() => import('./run-page.tsx').then(({ RunPage }) => ({ def
 
 export function App() {
   const [settings, setSettings] = useState<ProviderSettings | null>(null);
-  const feed = useCluster();
+  const [channels, setChannels] = useState<ChannelSummary[] | null>(null);
+  const [channelError, setChannelError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [editor, setEditor] = useState<ChannelSummary | 'new' | null>(null);
   const location = useLocation();
-  const clusterPage = location.pathname === '/' || location.pathname.startsWith('/chats/');
-  const defaultPanel = location.pathname.startsWith('/chats/') ? 'input' : 'tasks';
-  const showInput = (new URLSearchParams(location.search).get('panel') ?? defaultPanel) === 'input';
-  const surface = clusterPage ? '集群总览' : location.pathname.startsWith('/runs/') ? '单任务运行' : location.pathname === '/settings' ? '服务商设置' : '场景演示';
+  const navigate = useNavigate();
+  const channelId = useMatch('/channels/:channelId')?.params.channelId;
+  const channel = channels?.find(({ id }) => id === channelId);
+  const examples = location.pathname.startsWith('/examples');
+  const feed = useCluster(channelId ? `/channels/${encodeURIComponent(channelId)}/cluster` : examples ? '/examples/cluster' : '/cluster');
+  const surface = channelId ? channel?.name ?? '项目频道' : location.pathname === '/' ? '集群总览' : location.pathname.startsWith('/runs/') ? '任务运行' : location.pathname === '/settings' ? '服务商设置' : examples ? '场景演示' : '输入记录';
+
+  useEffect(() => {
+    const controller = new AbortController();
+    function load() {
+      void listChannels(controller.signal).then(({ channels: next }) => {
+        if (!controller.signal.aborted) { setChannels(next); setChannelError(''); }
+      }).catch((failure) => { if (!controller.signal.aborted) setChannelError(errorText(failure)); });
+    }
+    load();
+    window.addEventListener('focus', load);
+    return () => { controller.abort(); window.removeEventListener('focus', load); };
+  }, [revision]);
+
+  function saved(next: ChannelSummary) {
+    setChannels((previous) => [...(previous ?? []).filter(({ id }) => id !== next.id), next].sort((left, right) => left.name.localeCompare(right.name)));
+    setEditor(null);
+    setRevision((value) => value + 1);
+    navigate(channelUrl(next.id));
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -32,9 +58,13 @@ export function App() {
   return <div className="shell product-shell">
     <aside className="sidebar product-sidebar" aria-label="工作区导航">
       <Link className="brand" to="/" aria-label="Runmeld 首页"><span className="brand-mark"><img src={logo} alt="" /></span><span>Runmeld</span></Link>
-      <nav className="main-nav" aria-label="集群导航"><div className="nav-caption">工作台</div>
-        <Link className={`nav-link${clusterPage && !showInput ? ' is-current' : ''}`} aria-current={clusterPage && !showInput ? 'page' : undefined} to="/"><Network size={17} />集群总览</Link>
-        <Link className={`nav-link${clusterPage && showInput ? ' is-current' : ''}`} aria-current={clusterPage && showInput ? 'page' : undefined} to="/?panel=input"><PencilLine size={17} />统一输入</Link>
+      <nav className="main-nav channel-nav" aria-label="工作台与项目频道"><div className="nav-caption">工作台</div>
+        <NavLink end className="nav-link" to="/"><Network size={17} />集群总览</NavLink>
+        <div className="channel-nav-heading"><span>项目频道</span><button type="button" aria-label="创建项目频道" title="创建项目频道" onClick={() => setEditor('new')}><Plus size={15} /></button></div>
+        {channelError && <button type="button" className="nav-link" title={channelError} onClick={() => setRevision((value) => value + 1)}>重新加载频道</button>}
+        {channels?.filter((item) => !item.archived).map((item) => <ChannelLink key={item.id} channel={item} />)}
+        {channels?.some((item) => item.archived) && <details className="channel-archived" key={channel?.archived ? channel.id : 'active'} open={channel?.archived || undefined}><summary>已归档频道</summary>
+          {channels.filter((item) => item.archived).map((item) => <ChannelLink key={item.id} channel={item} />)}</details>}
       </nav>
       <nav className="product-nav" aria-label="偏好与示例">
         <NavLink className="nav-link" to="/examples"><FlaskConical size={16} />场景演示</NavLink>
@@ -44,18 +74,44 @@ export function App() {
     <div className="workspace">
       <header className="topbar">
         <div className="topbar-context"><Link to="/">工作台</Link><ChevronRight size={13} /><strong>{surface}</strong></div>
-        <Link to="/" className={`topbar-status cluster-connection${feed.error ? ' is-offline' : ''}`}><Radio size={14} />{feed.error ? '集群状态暂不可用' : !feed.snapshot ? '正在连接' : `实时集群 · ${feed.snapshot.items.reduce((total, item) => total + (item.kind === 'task' ? item.executors.length : 0), 0)} 个活跃执行器`}</Link>
+        <span className={`topbar-status cluster-connection${feed.error ? ' is-offline' : ''}`}><Radio size={14} />{feed.error ? '暂时断开' : !feed.snapshot ? '正在连接' : `${examples ? '演示区' : channelId ? '本频道' : '实时集群'} · ${feed.snapshot.items.reduce((total, item) => total + (item.kind === 'task' ? item.executors.length : 0), 0)} 个活跃执行器`}</span>
       </header>
       <main id="main-content">
         <Routes>
-          <Route index element={<ClusterWorkspace settings={settings} feed={feed} />} />
-          <Route path="/chats/:id" element={<ClusterWorkspace settings={settings} feed={feed} />} />
+          <Route index element={<ClusterWorkspace key="workspace" channels={channels ?? []} feed={feed} />} />
+          <Route path="/channels/:channelId" element={channel ? <ClusterWorkspace key={channel.id} channel={channel} settings={settings} feed={feed} onEdit={() => setEditor(channel)} />
+            : <p className="main-content" role="status">{channelError || (channels ? '找不到这个项目频道。' : '正在读取频道…')}</p>} />
+          <Route path="/chats/:id" element={<LegacyRequest />} />
           <Route path="/settings" element={<SettingsPage onSaved={setSettings} />} />
           <Route path="/runs/:id" element={<Suspense fallback={<p className="main-content" role="status">正在读取运行视图</p>}><RunPage /></Suspense>} />
           <Route path="/examples" element={<Examples />} />
+          <Route path="/examples/cluster" element={<ClusterWorkspace key="examples" examples feed={feed} />} />
+          <Route path="/examples/runs/:id" element={<Suspense fallback={<p className="main-content" role="status">正在读取演示记录</p>}><RunPage /></Suspense>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </div>
+    {editor && <ChannelDialog channel={editor === 'new' ? undefined : editor} close={() => setEditor(null)} saved={saved} />}
   </div>;
+}
+
+function ChannelLink({ channel }: { channel: ChannelSummary }) {
+  return <NavLink to={channelUrl(channel.id)} className="nav-link channel-link" title={channel.name}><Hash size={16} /><span>{channel.name}</span></NavLink>;
+}
+
+function LegacyRequest() {
+  const { id } = useParams();
+  const [result, setResult] = useState<{ id: string; channelId?: string; error?: string }>();
+  useEffect(() => {
+    if (!id) return;
+    const control = new AbortController();
+    void readConversation(id, control.signal).then((chat) => {
+      if (!control.signal.aborted) setResult({ id, channelId: chat.channelId ?? chat.turns.at(-1)?.channelId });
+    }).catch((failure) => { if (!control.signal.aborted) setResult({ id, error: errorText(failure) }); });
+    return () => control.abort();
+  }, [id]);
+  if (!id || result?.id !== id) return <p className="main-content" role="status">正在定位请求…</p>;
+  if (result.error) return <p className="main-content" role="alert">{result.error}</p>;
+  if (result.channelId) return <Navigate replace to={channelUrl(result.channelId, { thread: id })} />;
+  return <ChatWorkspace key={id} id={id} visible settings={null} onConversation={() => {}} />;
 }

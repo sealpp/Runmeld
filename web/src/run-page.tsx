@@ -1,6 +1,6 @@
 import { ArrowLeft, Clock3, Download, GitBranch, ListChecks, LoaderCircle, RotateCcw, Square } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
 import type { TicketRecord } from '../../src/core/types.ts';
 import type { DashboardRun } from '../../src/shared/dashboard.ts';
@@ -19,11 +19,11 @@ export function RunPage() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const chat = params.get('chat');
-  const fromCluster = params.get('from') === 'cluster';
+  const origin = params.get('from');
   const requestedView = params.get('view');
   const view = requestedView === 'graph' || requestedView === 'list' ? requestedView : 'replay';
   return <div className="main-content run-page">
-    {id && <RunRecord key={id} id={id} view={view} chat={chat} fromCluster={fromCluster} autoPlay={params.get('play') === '1'} startAtParallel={params.get('at') === 'parallel'} setView={(next) => {
+    {id && <RunRecord key={id} id={id} view={view} chat={chat} origin={origin} autoPlay={params.get('play') === '1'} startAtParallel={params.get('at') === 'parallel'} setView={(next) => {
       const updated = new URLSearchParams(params);
       if (next === 'replay') updated.delete('view');
       else updated.set('view', next);
@@ -32,8 +32,9 @@ export function RunPage() {
   </div>;
 }
 
-function RunRecord({ id, view, chat, fromCluster, autoPlay, startAtParallel, setView }: { id: string; view: RunView; chat: string | null; fromCluster: boolean; autoPlay: boolean; startAtParallel: boolean; setView: (view: RunView) => void }) {
+function RunRecord({ id, view, chat, origin, autoPlay, startAtParallel, setView }: { id: string; view: RunView; chat: string | null; origin: string | null; autoPlay: boolean; startAtParallel: boolean; setView: (view: RunView) => void }) {
   const { run, reconnecting, error } = useRun(id);
+  const location = useLocation();
   const [selectedCursor, setCursor] = useState<number | null | undefined>(startAtParallel ? undefined : autoPlay ? 0 : null);
   const [selection, select] = useState<string>();
   const [action, setAction] = useState<'resume' | 'cancel' | null>(null);
@@ -48,16 +49,27 @@ function RunRecord({ id, view, chat, fromCluster, autoPlay, startAtParallel, set
   }
 
   const scenario = DEMO_SCENARIOS.find(({ id }) => id === run?.task.demo?.scenario);
-  const back = fromCluster || (!scenario && !chat)
-    ? <Link className="text-link page-back" to={`/?focus=${encodeURIComponent(id)}`}><ArrowLeft size={15} />返回集群总览</Link>
-    : <Link className="text-link page-back" to={chat ? `/chats/${encodeURIComponent(chat)}` : '/examples'}><ArrowLeft size={15} />{chat ? '返回输入记录' : '返回场景演示'}</Link>;
+  const focus = `?focus=${encodeURIComponent(id)}`;
+  let backTo = `/${focus}`, backLabel = '返回集群总览';
+  if (scenario || origin === 'examples') {
+    backTo = origin === 'examples' ? `/examples/cluster${focus}` : '/examples'; backLabel = '返回场景演示';
+  } else if (chat) {
+    backTo = `/chats/${encodeURIComponent(chat)}`; backLabel = '返回输入记录';
+  } else if (run?.task.channelId && origin !== 'cluster') {
+    backTo = `/channels/${encodeURIComponent(run.task.channelId)}${focus}&panel=tasks`; backLabel = '返回项目频道';
+  }
+  const back = <Link className="text-link page-back" to={backTo}><ArrowLeft size={15} />{backLabel}</Link>;
   if (error) return <>{back}<p className="notice notice-danger" role="alert">{error}</p></>;
   if (!run) return <>{back}<p className="chat-status"><LoaderCircle className="spin" size={16} />正在读取运行记录</p></>;
+  const actualRun = run.profiles.some(({ runtime }) => runtime);
+  const exampleRun = Boolean(scenario || !actualRun);
+  if (exampleRun !== location.pathname.startsWith('/examples/')) {
+    return <Navigate replace to={`${exampleRun ? '/examples' : ''}/runs/${encodeURIComponent(id)}${location.search}`} />;
+  }
   const cursor = selectedCursor === undefined ? replaySteps(run).find((step) => step.parallelMilestone === 'overlap')?.position ?? null : selectedCursor;
   const index = view === 'list' ? run.events.length : Math.min(cursor ?? run.events.length, run.events.length);
   const frame = replayFrame(run, index);
   const taskStatus = statusView(frame.status, frame.reason);
-  const actualRun = run.profiles.some(({ runtime }) => runtime);
   const outputTicket = run.tickets.find(({ id }) => id === run.task.outputTicketId);
   const finished = isTerminalTask(run.task.status);
   const resultReady = (scenario ? frame.status : run.task.status) === 'COMPLETED' && Boolean(run.task.outputTicketId);

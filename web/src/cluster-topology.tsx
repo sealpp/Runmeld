@@ -1,5 +1,5 @@
 import { Bot, CornerUpLeft, Database, Focus, Layers, Maximize2, Minimize2, Radio, Workflow } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ClusterItem } from '../../src/shared/cluster.ts';
 import { WIDE_LAYOUT, assemblyResourcePath, dispatchPath, reportPath, resourcePath } from './architecture-layout.ts';
@@ -24,9 +24,15 @@ function Tile({ box, children }: { box: Box; children: ReactNode }) {
   return <foreignObject x={box.x} y={box.y} width={box.width} height={box.height}>{children}</foreignObject>;
 }
 
-export function ClusterTopology({ view, focused, focus, connected, wide, toggleWidth }: {
+function LivePacket({ path, taskId, age }: { path: string; taskId: string; age: number }) {
+  const [delay] = useState(() => -Math.max(0, age));
+  return <circle className="cluster-packet" r={4.5} fill={taskColor(taskId)} stroke="white" strokeWidth={1.5}
+    style={{ offsetPath: `path('${path}')`, animationDelay: `${delay}ms` }}><title>任务 #{taskId.slice(-6)}</title></circle>;
+}
+
+export function ClusterTopology({ view, focused, focus, connected, wide, toggleWidth, scope }: {
   view: ReturnType<typeof clusterView>; focused?: ClusterItem; focus: (id: string | null) => void; connected: boolean;
-  wide: boolean; toggleWidth: () => void;
+  wide: boolean; toggleWidth: () => void; scope: string;
 }) {
   const marker = useId();
   const count = view.workers.length;
@@ -35,7 +41,7 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
     context: focused ? focused.goal : `${view.taskCount} 个任务记录`, controller: view.verifying ? `${view.verifying} 张票在验收` : `${view.ready} 张票待派发`,
     assembler: '按票据选配资源', delivery: `${view.completed} 项已交付`,
   };
-  const activeEdges = connected ? view.routes : new Map<string, Set<string>>();
+  const activeEdges = connected ? view.routes : new Map<string, never[]>();
   const resources = new Set(connected ? view.recent.map((event) => event.resource) : []);
   const visibleWorkers = view.workers.slice(0, 4);
   const poolHeight = Math.max(layout.execution.height, 64 + visibleWorkers.length * 34);
@@ -43,7 +49,7 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
   return <section className="panel cluster-topology" aria-label="共享架构">
     <header className="panel-header"><div className="panel-heading"><Workflow size={17} /><h2>共享架构</h2></div>
       <div className="cluster-map-actions">{focused ? <button className="scope-reset" type="button" onClick={() => focus(null)}><CornerUpLeft size={13} />返回全部任务</button>
-        : <span className="cluster-scope"><Layers size={13} />全部任务视角</span>}
+        : <span className="cluster-scope"><Layers size={13} />{scope}</span>}
         <button type="button" className="icon-control cluster-resize" aria-pressed={wide} title={wide ? '恢复并排布局' : '展开画布'} aria-label={wide ? '恢复并排布局' : '展开画布'} onClick={toggleWidth}>
           {wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button></div>
     </header>
@@ -53,16 +59,15 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
           <path d="M1 1L7 4L1 7" fill="none" stroke={state === 'live' ? '#0b8065' : '#83998c'} strokeWidth="1.4" />
         </marker>)}</defs>
         {edges.map((edge) => {
-          const tasks = [...activeEdges.get(edge.key) ?? []];
-          const lit = tasks.length > 0;
+          const packets = activeEdges.get(edge.key) ?? [];
+          const lit = packets.length > 0;
           if (edge.key === 'executor:resources' && !lit) return null;
           const path = edge.key.endsWith(':resources') || edge.key === 'resources:executor'
             ? resourcePath({ ...layout, execution: poolBox }, undefined, edge.key.endsWith(':resources') ? 'write' : 'read') : edge.path;
           return <g key={edge.key}><path d={path} className="cluster-edge" data-live={lit || undefined} data-return={edge.returning || undefined}
             markerEnd={`url(#${marker}-${lit ? 'live' : 'idle'})`} />
-            {tasks.slice(0, 4).map((id, index) => <circle key={id} className="cluster-packet" r={4.5} fill={taskColor(id)} stroke="white" strokeWidth={1.5}>
-              <title>{`任务 #${id.slice(-6)}`}</title><animateMotion path={path} dur="1.1s" begin={`${index * -.24}s`} repeatCount="indefinite" />
-            </circle>)}</g>;
+            {packets.map((packet) => <LivePacket key={packet.key} path={path} taskId={packet.taskId}
+              age={Date.parse(view.observedAt) - Date.parse(packet.createdAt)} />)}</g>;
         })}
         {(Object.keys(MODULES) as Module[]).map((key) => {
           const { icon: Icon, kind } = MODULES[key];

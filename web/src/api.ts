@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
 import type { TaskRecord } from '../../src/core/types.ts';
 import type { ClusterSnapshot } from '../../src/shared/cluster.ts';
-import type { AttachmentRef, ChannelSummary, ChatMode, ConversationSummary, ConversationView, CreatedRun, DashboardRun, DemoScenario, ModelConnection, ModelRole, ProviderSettings, ProviderSettingsInput, UpstreamConnection } from '../../src/shared/dashboard.ts';
+import type { AttachmentRef, ChannelDetails, ChannelSummary, ChatMode, ConversationSummary, ConversationView, CreatedRun, DashboardRun, DemoScenario, ModelConnection, ModelRole, ProviderSettings, ProviderSettingsInput, UpstreamConnection } from '../../src/shared/dashboard.ts';
 
 async function request<Result>(path: string, init?: RequestInit): Promise<Result> {
   const response = await fetch(`/api${path}`, init);
@@ -17,31 +17,30 @@ function taskPath(id: string): string {
   return `/tasks/${encodeURIComponent(id)}`;
 }
 
-export function listTasks(signal?: AbortSignal): Promise<TaskRecord[]> {
-  return request('/tasks', { signal });
+export function listExamples(signal?: AbortSignal): Promise<TaskRecord[]> {
+  return request('/examples/tasks', { signal });
 }
 
-export function useCluster() {
-  const [snapshot, setSnapshot] = useState<ClusterSnapshot | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function useCluster(path: string) {
+  const [feed, setFeed] = useState<{ path: string; snapshot: ClusterSnapshot | null; error: string | null } | null>(null);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const control = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const next = await request<ClusterSnapshot>('/cluster', { signal: control.signal });
-        if (!control.signal.aborted) { setSnapshot(next); setError(null); }
+        const snapshot = await request<ClusterSnapshot>(path, { signal: control.signal });
+        if (!control.signal.aborted) setFeed({ path, snapshot, error: null });
       } catch (failure) {
-        if (!control.signal.aborted) setError(errorText(failure));
+        if (!control.signal.aborted) setFeed((previous) => ({ path, snapshot: previous?.path === path ? previous.snapshot : null, error: errorText(failure) }));
       } finally {
         if (!control.signal.aborted) timer = setTimeout(refresh, document.hidden ? 4000 : 850);
       }
     }
     void refresh();
     return () => { control.abort(); clearTimeout(timer); };
-  }, [revision]);
-  return { snapshot, error, refresh: () => setRevision((value) => value + 1) };
+  }, [path, revision]);
+  return { snapshot: feed?.path === path ? feed.snapshot : null, error: feed?.path === path ? feed.error : null, refresh: () => setRevision((value) => value + 1) };
 }
 
 export function startDemo(scenario: DemoScenario, variant: string): Promise<CreatedRun> {
@@ -86,8 +85,8 @@ export function listConversations(signal?: AbortSignal): Promise<ConversationSum
   return request('/conversations', { signal });
 }
 
-export function readConversation(id: string, signal?: AbortSignal): Promise<ConversationView> {
-  return request(`/conversations/${encodeURIComponent(id)}`, { signal });
+export function readConversation(id: string, signal?: AbortSignal, channelId?: string): Promise<ConversationView> {
+  return request(`/conversations/${encodeURIComponent(id)}${channelId ? `?channelId=${encodeURIComponent(channelId)}` : ''}`, { signal });
 }
 
 export function listProjects(signal?: AbortSignal): Promise<{ projects: string[] }> {
@@ -96,6 +95,12 @@ export function listProjects(signal?: AbortSignal): Promise<{ projects: string[]
 
 export function listChannels(signal?: AbortSignal): Promise<{ channels: ChannelSummary[] }> {
   return request('/channels', { signal });
+}
+
+export function saveChannel(input: Partial<ChannelDetails> & { projectId?: string }, id?: string): Promise<ChannelSummary> {
+  return request(id ? `/channels/${encodeURIComponent(id)}` : '/channels', {
+    method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
 }
 
 export function uploadAttachment(file: File): Promise<AttachmentRef> {
@@ -110,8 +115,9 @@ export function sendMessage(prompt: string, mode: ChatMode, conversationId?: str
   });
 }
 
-export function cancelConversation(id: string): Promise<ConversationView> {
-  return request(`/conversations/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+export function cancelConversation(id: string, channelId?: string): Promise<ConversationView> {
+  const query = channelId ? `?channelId=${encodeURIComponent(channelId)}` : '';
+  return request(`/conversations/${encodeURIComponent(id)}/cancel${query}`, { method: 'POST' });
 }
 
 export function errorText(error: unknown): string {

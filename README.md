@@ -8,7 +8,7 @@
 
 A task-centric runtime for composing, scheduling, and executing heterogeneous AI capabilities with isolated context and verifiable outcomes.
 
-The workspace opens on **集群总览**, a live view of planning requests, tasks, and active executors across the local workspace. Open **统一输入** beside the map to submit work. Select a queue item to focus the map on that task, then open its replay, ticket list, or dependency graph. **并行演示** runs two local scenarios together so you can follow their tickets through the shared architecture.
+The workspace opens on **集群总览**, a live view of requests, tasks, and executors across projects. Open a channel in the sidebar, or create one with **+**. Each channel binds to one project. Submit work in **频道动态**, answer clarification requests there, and download accepted results. Select a task in **任务队列** to inspect its tickets, dependencies, and replay. Each task advances as its dependencies are satisfied.
 
 ## Quick Start
 
@@ -27,7 +27,7 @@ Open the [local workspace](http://127.0.0.1:4173) and choose **服务商设置**
 
 For a local Magpie gateway, choose **添加本机 Magpie** to fill in its default base URL. You can select any model ID or route the gateway exposes. Open **查看架构回放** to see the project-channel input, route decision, Controller dispatch a ticket to the `ExecutionAssembler`, receive the resolved configuration, and start an executor. Complex plans also have a separate dependency graph.
 
-Open **场景演示** to run a workshop website build, a database selection study, or an invoice reconciliation with local fixtures. In the research and workshop examples, **并行片段** jumps to the recorded overlap between two read-only executors. **关键片段** also shows when a downstream ticket receives both accepted results. Change the research allowance or receipt set to compare outcomes, or download the accepted deliverable. These examples run offline without an API key.
+Open **场景演示** to run a workshop website build, a database selection study, or an invoice reconciliation with local fixtures. **启动并行演示** opens the dedicated demo monitor with the workshop and research tasks running together. Each scenario also has a replay and a downloadable result. These examples run offline without an API key.
 
 `data/` holds local conversations and events in SQLite, service settings in `settings.json`, and per-attempt Codex workspaces. Keys saved through the settings page are stored in that local file. To reset the workspace, stop the server and remove `data/`. The app recreates the directory when it starts.
 
