@@ -4,7 +4,7 @@ import { isTerminalTask } from '../core/state-machine.ts';
 import type { Controller } from '../core/controller.ts';
 import type { AttemptRecord, ProjectBinding, TaskSnapshot } from '../core/types.ts';
 import { LOCAL_MEMBER_ID } from '../shared/dashboard.ts';
-import type { ChatMode, ChatTurn, Conversation, ConversationView } from '../shared/dashboard.ts';
+import type { AttachmentRef, ChatMode, ChatTurn, Conversation, ConversationView } from '../shared/dashboard.ts';
 import type { SqliteStore } from '../store/sqlite.ts';
 import type { ProjectFiles } from './artifacts.ts';
 import { channelIdForProject } from './channels.ts';
@@ -44,7 +44,7 @@ export class Conversations {
     }) };
   }
 
-  send(id: string | undefined, prompt: string, mode: ChatMode, config: ProviderConfig, channelId?: string | null, projectId?: string | null, requestedBy = LOCAL_MEMBER_ID): ConversationView {
+  send(id: string | undefined, prompt: string, mode: ChatMode, config: ProviderConfig, channelId?: string | null, projectId?: string | null, requestedBy = LOCAL_MEMBER_ID, attachments?: AttachmentRef[]): ConversationView {
     const { planner, codex } = config.models;
     if (!planner || (mode === 'code' && !codex)) {
       throw new RunmeldError(mode === 'code' ? '请先在服务商设置选择 Planner 和 Codex 模型。' : '请先在服务商设置选择 Planner 模型。');
@@ -67,7 +67,7 @@ export class Conversations {
       : selectedChannel?.project;
     const turn: ChatTurn = {
       id: `turn-${randomUUID()}`, requestId: `request-${randomUUID()}`, prompt, mode, channelId: selectedChannel?.id,
-      requestedBy, project, createdAt: now,
+      requestedBy, attachments: attachments?.length ? attachments : undefined, project, createdAt: now,
     };
     chat.channelId = selectedChannel?.id;
     const { history, base } = this.#context(chat, project);
@@ -80,7 +80,7 @@ export class Conversations {
       try {
         const startedAt = new Date().toISOString();
         const projectContext = project ? this.#files.projectContext(project, base) : undefined;
-        const state = project ? { tasks: this.#store.listProjectTasks(project.id).slice(-12) } : undefined;
+        const state = { tasks: project ? this.#store.listProjectTasks(project.id).slice(-12) : [], attachments: turn.attachments };
         const { plan, route, usage, correction } = await makePlan(config, mode, [...history, { user: prompt }], signal, projectContext, state);
         signal.throwIfAborted();
         turn.planner = { model: planner.model, reportedModel: usage.reportedModel, totalTokens: usage.totalTokens };
@@ -107,6 +107,7 @@ export class Conversations {
           }
           const task = this.#controller.create({
             ...plan.taskSpec, id: turn.id, project, baseDelivery: base?.delivery, request: prompt, requestId: turn.requestId,
+            attachments: turn.attachments,
             channelId: selectedChannel?.id, requestedBy: turn.requestedBy, parentTaskId,
           }, { source: 'conversation', input: prompt, receivedAt: turn.createdAt, startedAt, model: planner.model, reportedModel: usage.reportedModel, correction, route });
           turn.taskId = task.id;

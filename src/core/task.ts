@@ -56,6 +56,7 @@ export function createTaskState(input: unknown, ids: IdGenerator, now: number): 
       channelId: spec.channelId,
       requestedBy: spec.requestedBy,
       parentTaskId: spec.parentTaskId,
+      attachments: spec.attachments,
       status: 'PENDING',
       statusReason: null,
       budget: spec.budget,

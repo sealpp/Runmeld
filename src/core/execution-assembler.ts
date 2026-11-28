@@ -39,7 +39,7 @@ export function executionContext(state: TaskState, ticket: TicketSpec, profile: 
     && attempt.status === 'SUCCEEDED' && attempt.profile.runtime?.adapter === 'codex'
   )) : undefined;
   return {
-    goal: state.task.goal, request: state.task.request, handoffs,
+    goal: state.task.goal, request: state.task.request, attachments: state.task.attachments, handoffs,
     baseDelivery: upstreamCode ? { taskId: upstreamCode.taskId, attemptId: upstreamCode.id } : state.task.baseDelivery,
   };
 }

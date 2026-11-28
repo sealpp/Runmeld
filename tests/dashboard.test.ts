@@ -131,6 +131,16 @@ describe('delivery workspace', () => {
     })).rejects.toThrow('HTTP 400');
   });
 
+  it('lets the automatic planner choose a code delivery without a mode selector', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    const conversation = await send('实现一个网页项目，交付可打开的 index.html', 'auto');
+    const turn = await waitForTurn(conversation.id);
+    expect(turn.task?.status).toBe('COMPLETED');
+    const run = await api<DashboardRun>(`/tasks/${turn.id}`);
+    expect(run.tickets.find(({ id }) => id === run.task.outputTicketId)?.spec.requiredCapabilities).toEqual(['code']);
+    expect(run.attempts[0]?.profile.runtime?.adapter).toBe('codex');
+  }, 30_000);
+
   it('applies the upstream text deadline to each attempt and explains the failure in replay', async () => {
     const { models, upstreams } = await api<ProviderSettings>('/settings', gateway.config, 'PUT');
     const update = (seconds: number) => api<ProviderSettings>('/settings', {

@@ -1,17 +1,17 @@
-import { ArrowRight, ArrowUp, Check, Code2, Copy, Download, FileText, FolderCode, LoaderCircle, Square, Workflow } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, Code2, Copy, Download, FileText, FolderCode, LoaderCircle, Paperclip, Square, Trash2, Workflow } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Link, useNavigate } from 'react-router-dom';
-import type { ChannelSummary, ChatMode, ConversationSummary, ConversationView, DashboardRun, ProviderSettings } from '../../src/shared/dashboard.ts';
+import { Link } from 'react-router-dom';
+import type { AttachmentRef, ChannelSummary, ConversationSummary, ConversationView, DashboardRun, ProviderSettings } from '../../src/shared/dashboard.ts';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
-import { cancelConversation, downloadUrl, errorText, listChannels, readConversation, sendMessage, useRun } from './api.ts';
+import { cancelConversation, downloadUrl, errorText, listChannels, readConversation, sendMessage, uploadAttachment, useRun } from './api.ts';
 import { interruptionDetail, number, reasonText, statusView } from './labels.ts';
 
 const SUGGESTIONS = [
-  { mode: 'content', icon: FileText, title: '撰写主题文章', prompt: '写一篇可直接发给团队的短文，主题是如何在日常协作中写出好读、可复用的项目文档。列出三个具体做法。' },
-  { mode: 'code', icon: Code2, title: '生成网页项目', prompt: '做一个可直接在浏览器打开的待办事项网页，支持添加、勾选、删除和本地保存，使用原生 HTML、CSS 和 JavaScript。' },
+  { icon: FileText, title: '整理一份项目方案', prompt: '整理一份可直接交给团队使用的项目方案，明确目标、范围、执行步骤和验收条件。' },
+  { icon: Code2, title: '实现一个网页功能', prompt: '实现一个可直接在浏览器打开的网页功能，并完成必要的测试和交付说明。' },
 ] as const;
 
 function sleepingTask(turn: ConversationView['turns'][number] | undefined): boolean {
@@ -22,27 +22,27 @@ export function ChatWorkspace({ id, settings, onConversation }: {
   id?: string; settings: ProviderSettings | null; onConversation: (conversation: ConversationSummary) => void;
 }) {
   const [chat, setChat] = useState<ConversationView | null>(null);
-  const [mode, setMode] = useState<ChatMode | null>(null);
   const [draft, setDraft] = useState('');
   const [channels, setChannels] = useState<ChannelSummary[]>([]);
-  const [channelSelection, setChannelSelection] = useState<string>();
+  const [attachments, setAttachments] = useState<AttachmentRef[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [latestActive, setLatestActive] = useState<boolean | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
   const last = chat?.turns.at(-1);
+  const conversationId = id ?? chat?.id;
 
   useEffect(() => {
-    if (!id) return;
+    if (!conversationId) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
-      if (!id) return;
+      if (!conversationId) return;
       try {
-        const update = await readConversation(id, controller.signal);
+        const update = await readConversation(conversationId, controller.signal);
         if (!controller.signal.aborted) {
           setChat(update);
           setLoadError(null);
@@ -57,13 +57,13 @@ export function ChatWorkspace({ id, settings, onConversation }: {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id]);
+  }, [conversationId]);
 
-  const selectedMode = mode ?? last?.mode ?? 'content';
+  const selectedMode = 'auto' as const;
   const recentChannel = chat?.turns.findLast(({ channelId: value }) => value)?.channelId;
-  const selectedChannel = channelSelection ?? recentChannel ?? channels[0]?.id ?? '';
+  const selectedChannel = recentChannel ?? channels[0]?.id ?? '';
   const busy = sending || Boolean(last?.planning) || (latestActive ?? sleepingTask(last));
-  const setupNeeded = settings !== null && (!settings.models.planner || (selectedMode === 'code' && !settings.models.codex));
+  const setupNeeded = settings !== null && !settings.models.planner;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -75,6 +75,19 @@ export function ChatWorkspace({ id, settings, onConversation }: {
     return () => controller.abort();
   }, [id, recentChannel]);
 
+  async function addFiles(files: FileList | null) {
+    if (!files?.length) return;
+    setUploading(true);
+    try {
+      const uploaded = await Promise.all(Array.from(files).map((file) => uploadAttachment(file)));
+      setAttachments((current) => [...current, ...uploaded]);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const prompt = draft.trim();
@@ -82,16 +95,13 @@ export function ChatWorkspace({ id, settings, onConversation }: {
     setSending(true);
     setError(null);
     try {
-      const next = await sendMessage(prompt, selectedMode, id, selectedChannel || null);
+      const next = await sendMessage(prompt, selectedMode, conversationId, selectedChannel || null, undefined, attachments);
       onConversation(next);
       setDraft('');
-      setChannelSelection(undefined);
-      if (!id) navigate(`/chats/${next.id}`);
-      else {
-        setLatestActive(null);
-        setChat(next);
-        requestAnimationFrame(() => end.current?.scrollIntoView({ block: 'end' }));
-      }
+      setAttachments([]);
+      setLatestActive(null);
+      setChat(next);
+      requestAnimationFrame(() => end.current?.scrollIntoView({ block: 'end' }));
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -100,36 +110,36 @@ export function ChatWorkspace({ id, settings, onConversation }: {
   }
 
   async function stop() {
-    if (!id) return;
+    if (!conversationId) return;
     setError(null);
     try {
-      setChat(await cancelConversation(id));
+      setChat(await cancelConversation(conversationId));
     } catch (failure) {
       setError(errorText(failure));
     }
   }
 
-  return <section className={`chat-layout${id ? ' has-conversation' : ''}`} aria-label="项目主线入口">
-    {!id && <div className="welcome">
+  return <section className={`chat-layout${conversationId ? ' has-conversation' : ''}`} aria-label="项目主线入口">
+    {!conversationId && <div className="welcome">
       <div className="welcome-symbol"><FolderCode size={27} strokeWidth={1.65} /></div>
       <h1>你想处理什么？</h1>
       <p>描述项目里的事务，Runmeld 会判断是新建、继续还是修改，并在对应频道中推进。</p>
       <div className="suggestions">
-        {SUGGESTIONS.map(({ mode: nextMode, title, prompt, icon: Icon }) => <button type="button" key={title} onClick={() => {
-          setMode(nextMode);
+        {SUGGESTIONS.map(({ title, prompt, icon: Icon }) => <button type="button" key={title} onClick={() => {
           setDraft(prompt);
           input.current?.focus();
         }}><Icon size={18} />{title}<ArrowRight size={15} /></button>)}
       </div>
     </div>}
 
-    {id && <div className="conversation">
-      <h1 className="conversation-title">{chat?.title ?? '对话'}</h1>
+    {conversationId && <div className="conversation activity-feed">
+      <div className="activity-heading"><span>主线活动</span><small>{chat?.title ?? '统一入口'}</small></div>
       {loadError && <p className="notice notice-danger" role="alert">{loadError}</p>}
       {!chat && !loadError && <p className="chat-status"><LoaderCircle className="spin" size={15} /> 正在读取对话</p>}
-      {chat?.turns.map((turn) => <article key={turn.id} className="turn" aria-label="对话消息">
+      {chat?.turns.map((turn) => <article key={turn.id} className="turn activity-entry" aria-label="事务输入记录">
         {turn.channelId && <p className="chat-project"><FolderCode size={14} />频道 · {channels.find(({ id: value }) => value === turn.channelId)?.name ?? turn.channelId}</p>}
         <div className="user-message"><p>{turn.prompt}</p></div>
+        {turn.attachments?.length ? <AttachmentList attachments={turn.attachments} /> : null}
         {turn.planning && <p className="chat-status" role="status"><LoaderCircle className="spin" size={17} />正在理解需求并制定任务计划</p>}
         {turn.reply && <p className={turn.reply.kind === 'error' ? 'notice notice-danger' : 'assistant-message'}>{turn.reply.text}</p>}
         {turn.task && <RunReply taskId={turn.task.id} chatId={chat.id} planner={turn.planner} activeChanged={turn.id === last?.id ? setLatestActive : undefined} />}
@@ -139,36 +149,44 @@ export function ChatWorkspace({ id, settings, onConversation }: {
 
     <div className="composer-area">
       {setupNeeded && <div className="settings-callout">
-        <span>{selectedMode === 'code' ? '选择 Planner 和 Codex 模型后可运行代码项目。' : '选择 Planner 模型后可运行主题任务。'}</span>
+        <span>选择 Planner 模型后即可开始处理事务。</span>
         <Link className="text-link" to="/settings">配置服务商 <ArrowRight size={14} /></Link>
       </div>}
       <form className="composer" onSubmit={(event) => { void submit(event); }}>
         <label className="sr-only" htmlFor="chat-prompt">输入需求</label>
         <textarea id="chat-prompt" ref={input} value={draft} maxLength={8000} rows={3}
-          placeholder={id ? '补充要求，或提出修改…' : '描述你想处理的事情…'}
+          placeholder={conversationId ? '补充要求，或提出修改…' : '描述你想处理的事情…'}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) event.currentTarget.form?.requestSubmit();
           }} />
-        <div className="composer-footer">
+      <div className="composer-footer">
           <div className="composer-options">
-            <label className="mode-select"><span>交付类型</span><select value={selectedMode} onChange={(event) => setMode(event.target.value as ChatMode)}>
-              <option value="content">主题内容 · Markdown</option><option value="code">代码项目 · Codex / ZIP</option>
-            </select></label>
-            <label className="mode-select"><span>频道 / 项目</span><select aria-label="频道 / 项目" value={selectedChannel}
-              onChange={(event) => setChannelSelection(event.target.value)}>
-              {channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
-            </select></label>
+            <span className="entry-context">自动判断任务、项目和执行方式</span>
+            <label className="button button-secondary attachment-button" data-uploading={uploading || undefined}><Paperclip size={15} />{uploading ? '正在上传' : '添加文件'}
+              <input type="file" multiple hidden onChange={(event) => { void addFiles(event.target.files); event.currentTarget.value = ''; }} />
+            </label>
+            {attachments.length > 0 && <span className="attachment-count">已附加 {attachments.length} 个文件</span>}
           </div>
-          {busy && id ? <button className="button button-secondary" type="button" onClick={() => { void stop(); }}><Square size={14} />停止</button>
+          {busy && conversationId ? <button className="button button-secondary" type="button" onClick={() => { void stop(); }}><Square size={14} />停止</button>
             : <button type="submit" className="button button-primary send-button" aria-label="发送需求" disabled={!draft.trim() || busy || setupNeeded}>
               {sending ? <LoaderCircle size={15} className="spin" /> : <ArrowUp size={17} />}发送
             </button>}
         </div>
       </form>
       {error && <p className="notice notice-danger" role="alert">{error}</p>}
+      {attachments.length > 0 && <AttachmentList attachments={attachments} remove={(id) => setAttachments((current) => current.filter((item) => item.id !== id))} />}
     </div>
   </section>;
+}
+
+function AttachmentList({ attachments, remove }: { attachments: AttachmentRef[]; remove?: (id: string) => void }) {
+  return <ul className="attachment-list" aria-label="已附加文件">
+    {attachments.map((attachment) => <li key={attachment.id}>
+      <span title={attachment.name}>{attachment.name}</span>
+      {remove && <button type="button" aria-label={`移除 ${attachment.name}`} onClick={() => remove(attachment.id)}><Trash2 size={13} /></button>}
+    </li>)}
+  </ul>;
 }
 
 function RunReply({ taskId, chatId, planner, activeChanged }: {

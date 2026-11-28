@@ -9,7 +9,7 @@ import { Controller } from '../core/controller.ts';
 import { errorMessage, LeaseBusyError, NotFoundError, RunmeldError } from '../core/errors.ts';
 import { ExecutionAssembler } from '../core/execution-assembler.ts';
 import { isTerminalTask } from '../core/state-machine.ts';
-import { IdSchema } from '../core/types.ts';
+import { AttachmentRefSchema, IdSchema } from '../core/types.ts';
 import { RuleDecisionEngine } from '../decision/rule.ts';
 import { DEMO_SCENARIOS, MODEL_ROLES } from '../shared/dashboard.ts';
 import type { DashboardRun } from '../shared/dashboard.ts';
@@ -29,10 +29,11 @@ const modelRole = z.enum(MODEL_ROLES);
 const chatInput = z.strictObject({
   conversationId: z.string().max(64).optional(),
   prompt: z.string().trim().min(1).max(8000),
-  mode: z.enum(['content', 'code']),
+  mode: z.enum(['auto', 'content', 'code']).default('auto'),
   channelId: IdSchema.nullable().optional(),
   projectId: IdSchema.nullable().optional(),
   actorId: IdSchema.optional(),
+  attachments: z.array(AttachmentRefSchema).max(12).optional(),
 });
 
 export function createDashboardApi(store: SqliteStore, settings: SettingsStore, files: ProjectFiles) {
@@ -104,6 +105,13 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
     const tasks = store.listProjectTasks(channel.project.id);
     return context.json({ channel, activeTasks: tasks.filter(({ status }) => !isTerminalTask(status)), recentTasks: tasks.slice(-20).reverse() });
   });
+  api.post('/uploads', bodyLimit({ maxSize: 100 * 1024 * 1024 + 16_384 }), async (context) => {
+    const form = await context.req.raw.formData().catch(() => null);
+    const file = form?.get('file');
+    if (!(file instanceof File)) throw new RunmeldError('请选择要上传的文件。');
+    const attachment = files.saveUpload(file.name, file.type, new Uint8Array(await file.arrayBuffer()));
+    return context.json(attachment, 201);
+  });
 
   api.get('/settings', (context) => context.json(settings.publicSettings()));
   api.put('/settings', bodyLimit({ maxSize: 262_144 }), async (context) => {
@@ -148,8 +156,8 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
   api.post('/conversations/messages', bodyLimit({ maxSize: 65_536 }), async (context) => {
     const input = chatInput.safeParse(await context.req.json().catch(() => null));
     if (!input.success) throw new RunmeldError('请输入 1 到 8,000 字符的需求。');
-    const { conversationId, prompt, mode, channelId, projectId, actorId } = input.data;
-    return context.json(conversations.send(conversationId, prompt, mode, settings.read(), channelId, projectId, actorId), 202);
+    const { conversationId, prompt, mode, channelId, projectId, actorId, attachments } = input.data;
+    return context.json(conversations.send(conversationId, prompt, mode, settings.read(), channelId, projectId, actorId, attachments), 202);
   });
   api.post('/conversations/:id/cancel', (context) => context.json(conversations.cancel(context.req.param('id'))));
 

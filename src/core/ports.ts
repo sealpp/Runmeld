@@ -1,6 +1,7 @@
 import type { ExecutionResource } from './resources.ts';
 import type {
   ArtifactRef,
+  AttachmentRef,
   AttemptRecord,
   AttemptResult,
   AttemptResultInput,
@@ -24,6 +25,7 @@ export interface Handoff {
 export interface ContextPacket {
   goal: string;
   request?: string;
+  attachments?: AttachmentRef[];
   handoffs: Handoff[];
   baseDelivery?: DeliverySource;
   documents?: ContextDocument[];

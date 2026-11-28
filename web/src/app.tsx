@@ -1,9 +1,10 @@
-import { FlaskConical, MessageSquare, Plus, Settings2 } from 'lucide-react';
+import { FlaskConical, Plus, Settings2, Workflow } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useParams } from 'react-router-dom';
 import logo from '../../assets/logo.svg';
 import type { ConversationSummary, ProviderSettings } from '../../src/shared/dashboard.ts';
-import { getSettings, listConversations } from './api.ts';
+import type { TaskRecord } from '../../src/core/types.ts';
+import { getSettings, listTasks } from './api.ts';
 import { ChatWorkspace } from './chat.tsx';
 import { Examples } from './examples.tsx';
 import { SettingsPage } from './settings.tsx';
@@ -11,7 +12,7 @@ import { SettingsPage } from './settings.tsx';
 const RunPage = lazy(() => import('./run-page.tsx').then(({ RunPage }) => ({ default: RunPage })));
 
 export function App() {
-  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [settings, setSettings] = useState<ProviderSettings | null>(null);
   const [online, setOnline] = useState<boolean | null>(null);
 
@@ -20,9 +21,9 @@ export function App() {
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const records = await listConversations(controller.signal);
+        const records = await listTasks(controller.signal);
         if (!controller.signal.aborted) {
-          setConversations(records);
+          setTasks(records);
           setOnline(true);
         }
       } catch {
@@ -40,10 +41,7 @@ export function App() {
     };
   }, []);
 
-  function remember(conversation: ConversationSummary) {
-    const { id, title, updatedAt } = conversation;
-    setConversations((current) => [{ id, title, updatedAt }, ...current.filter((item) => item.id !== id)]);
-  }
+  function remember(_conversation: ConversationSummary) {}
 
   return <div className="shell product-shell">
     <aside className="sidebar product-sidebar" aria-label="工作区导航">
@@ -51,9 +49,9 @@ export function App() {
       <Link className="new-chat" to="/"><Plus size={17} />发起事务</Link>
       <div className="history">
         <div className="nav-caption">主线活动</div>
-        {conversations.length === 0 ? <p className="history-empty">暂无事务</p> : <nav className="history-list" aria-label="主线活动">
-          {conversations.map(({ id, title }) => <NavLink key={id} className="history-link" to={`/chats/${id}`} title={title}>
-            <MessageSquare size={14} /><span className="history-title">{title}</span>
+        {tasks.length === 0 ? <p className="history-empty">暂无运行记录</p> : <nav className="history-list" aria-label="主线活动">
+          {tasks.slice(0, 10).map((task) => <NavLink key={task.id} className="history-link" to={`/runs/${task.id}?play=1`} title={task.goal}>
+            <Workflow size={14} /><span className="history-title">{task.goal}</span>
           </NavLink>)}
         </nav>}
       </div>

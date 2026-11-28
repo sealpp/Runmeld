@@ -17,6 +17,15 @@ export const ProjectBindingSchema = z.strictObject({
 });
 export type ProjectBinding = z.infer<typeof ProjectBindingSchema>;
 
+export const AttachmentRefSchema = z.strictObject({
+  id: IdSchema,
+  name: z.string().trim().min(1).max(512),
+  mime: z.string().trim().min(1).max(160),
+  size: z.number().int().nonnegative().max(100 * 1024 * 1024),
+  uri: z.string().trim().min(1).max(2048),
+});
+export type AttachmentRef = z.infer<typeof AttachmentRefSchema>;
+
 export const ROUTE_ACTIONS = ['create_task', 'continue_task', 'change_task', 'attach_ticket', 'ask_clarification', 'stop_task'] as const;
 export const RouteDecisionSchema = z.strictObject({
   action: z.enum(ROUTE_ACTIONS),
@@ -148,6 +157,7 @@ export const TaskSpecSchema = z.strictObject({
   channelId: IdSchema.optional(),
   requestedBy: IdSchema.optional(),
   parentTaskId: IdSchema.optional(),
+  attachments: z.array(AttachmentRefSchema).max(12).optional(),
   budget: BudgetSchema.default({ maxAttempts: 20 }),
   deadline: z.iso.datetime({ offset: true }).optional(),
   profiles: z.array(ProfileSchema).min(1).optional(),
@@ -253,6 +263,7 @@ export interface TaskRecord {
   channelId?: string;
   requestedBy?: string;
   parentTaskId?: string;
+  attachments?: AttachmentRef[];
   demo?: { scenario: string; variant: string };
   status: TaskStatus;
   statusReason: string | null;

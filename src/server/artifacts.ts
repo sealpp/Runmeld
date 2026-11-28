@@ -1,17 +1,25 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { NotFoundError, RunmeldError } from '../core/errors.ts';
 import type { ContextDocument, ContextReference, WorkspaceBinding } from '../core/ports.ts';
 import { IdSchema, ProjectPathSchema } from '../core/types.ts';
-import type { ArtifactRef, DeliverySource, ProjectBinding, TaskRecord, TicketSpec } from '../core/types.ts';
+import type { ArtifactRef, AttachmentRef, DeliverySource, ProjectBinding, TaskRecord, TicketSpec } from '../core/types.ts';
 
 const IGNORED = new Set(['node_modules', 'vendor', 'coverage', '__pycache__', 'credentials.json', 'settings.json.lock', 'me_runmeld', 'refs']);
 const CONTEXT_DIRECTORIES = ['.agents/knowledge', '.agents/experience', '.agents/skills'];
 const MAX_FILES = 250;
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_CONTEXT_BYTES = 24_000;
+
+function safeAttachmentName(name: string): string {
+  return name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 180) || 'attachment';
+}
+
+export function attachmentWorkspacePath(attachment: AttachmentRef): string {
+  return `attachments/${attachment.id}-${safeAttachmentName(attachment.name)}`;
+}
 
 export interface ProjectFile {
   path: string;
@@ -90,6 +98,18 @@ export class ProjectFiles {
     return { id: projectId, revision: revisionOf(this.#projectFiles(projectId)) };
   }
 
+  saveUpload(name: string, mime: string, content: Uint8Array): AttachmentRef {
+    if (content.byteLength > 100 * 1024 * 1024) throw new RunmeldError('单个附件不能超过 100 MB。');
+    const id = `upload-${randomUUID()}`;
+    const safeName = safeAttachmentName(name);
+    const root = join(this.#data, 'uploads', id);
+    mkdirSync(root, { recursive: true });
+    this.#inside(root, this.#data);
+    const path = join(root, safeName);
+    writeFileSync(path, content, { flag: 'wx' });
+    return { id, name: name.slice(0, 512), mime: mime.slice(0, 160) || 'application/octet-stream', size: content.byteLength, uri: `uploads/${id}/${safeName}` };
+  }
+
   projectContext(project: ProjectBinding, base?: { delivery: DeliverySource; artifacts: ArtifactRef[] }) {
     const initial = this.#boundFiles(project);
     const files = base ? [...this.listApproved(base.delivery, base.artifacts), ...initial.filter(({ path }) => path.startsWith('.agents/'))] : initial;
@@ -134,7 +154,7 @@ export class ProjectFiles {
     }
   }
 
-  create(ref: DeliverySource, base: DeliverySource | undefined, selected?: WorkspaceBinding) {
+  create(ref: DeliverySource, base: DeliverySource | undefined, selected?: WorkspaceBinding, attachments: AttachmentRef[] = []) {
     const directory = this.#targetDirectory(selected?.directory ?? '.');
     const initial = selected?.project ? this.#boundFiles(selected.project) : [];
     const source = selected?.baseDelivery ?? base;
@@ -155,6 +175,13 @@ export class ProjectFiles {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, file.content, { flag: 'wx' });
       originalHashes.set(file.path, file.sha256);
+    }
+    for (const attachment of attachments) {
+      const source = join(this.#data, ...attachment.uri.split('/'));
+      this.#inside(source, this.#data);
+      const target = join(workspace, ...attachmentWorkspacePath(attachment).split('/'));
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(source, target);
     }
     return { workspace, workingDirectory: join(workspace, directory), home, temporary, originalHashes };
   }

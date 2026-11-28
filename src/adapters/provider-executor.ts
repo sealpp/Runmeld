@@ -4,7 +4,7 @@ import type { CodexOptions } from '@openai/codex-sdk';
 import { errorMessage, RunmeldError } from '../core/errors.ts';
 import type { AgentActivity, ExecutionSpec, Executor } from '../core/ports.ts';
 import type { AttemptResultInput } from '../core/types.ts';
-import { fileReferences } from '../server/artifacts.ts';
+import { attachmentWorkspacePath, fileReferences } from '../server/artifacts.ts';
 import type { ProjectFiles } from '../server/artifacts.ts';
 import { runtimeEndpoint } from '../server/settings.ts';
 import type { ProviderConfig } from '../server/settings.ts';
@@ -32,8 +32,9 @@ function executionContext(spec: ExecutionSpec) {
     return { ticket: handoff.ticketId, summary: handoff.summary, output, files: handoff.artifacts.slice(0, 25).map(({ uri }) => uri) };
   });
   return JSON.stringify({
-    goal: spec.context.goal, request: spec.context.request, objective: spec.ticket.objective, acceptance: spec.ticket.acceptance, handoffs,
+    goal: spec.context.goal, request: spec.context.request, attachments: spec.context.attachments, objective: spec.ticket.objective, acceptance: spec.ticket.acceptance, handoffs,
     documents: spec.context.documents?.map(({ path, kind, content }) => ({ path, kind, content })),
+    attachmentPaths: spec.context.attachments?.map((attachment) => ({ ...attachment, path: attachmentWorkspacePath(attachment) })),
   });
 }
 
@@ -114,7 +115,7 @@ export class ProviderExecutor implements Executor {
 
   async #code(spec: ExecutionSpec, apiKey: string, signal: AbortSignal, record?: (activity: AgentActivity) => void): Promise<AttemptResultInput> {
     const runtime = spec.profile.runtime!;
-    const dirs = this.#files.create(spec, spec.context.baseDelivery, spec.assembly?.workspace);
+    const dirs = this.#files.create(spec, spec.context.baseDelivery, spec.assembly?.workspace, spec.context.attachments);
     const config: CodexOptions['config'] = {
       model_provider: 'runmeld',
       model_providers: { runmeld: {

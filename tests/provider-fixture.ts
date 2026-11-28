@@ -21,7 +21,7 @@ function answerPlan(messages: NonNullable<ProviderRequest['messages']>): string 
   };
   const prompt = conversation.at(-1)?.user ?? '';
   if (prompt === '需要澄清受众') return JSON.stringify({ kind: 'clarify', question: '这篇文章写给谁？' });
-  if (mode === 'code') {
+  if (mode === 'code' || (mode === 'auto' && /网页|代码|实现|项目/.test(prompt))) {
     const directory = prompt === '要求不存在的目录' ? 'missing' : project?.paths.includes('web/scope.txt') ? 'web' : '.';
     const contextRefs = ['docs/rooms.md', '.agents/experience/rooms.md', '.agents/skills/check-room/SKILL.md']
       .filter((path) => project?.paths.includes(path));

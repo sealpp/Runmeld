@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
 import type { TaskRecord } from '../../src/core/types.ts';
-import type { ChannelSummary, ChatMode, ConversationSummary, ConversationView, CreatedRun, DashboardRun, DemoScenario, ModelConnection, ModelRole, ProviderSettings, ProviderSettingsInput, UpstreamConnection } from '../../src/shared/dashboard.ts';
+import type { AttachmentRef, ChannelSummary, ChatMode, ConversationSummary, ConversationView, CreatedRun, DashboardRun, DemoScenario, ModelConnection, ModelRole, ProviderSettings, ProviderSettingsInput, UpstreamConnection } from '../../src/shared/dashboard.ts';
 
 async function request<Result>(path: string, init?: RequestInit): Promise<Result> {
   const response = await fetch(`/api${path}`, init);
@@ -74,9 +74,15 @@ export function listChannels(signal?: AbortSignal): Promise<{ channels: ChannelS
   return request('/channels', { signal });
 }
 
-export function sendMessage(prompt: string, mode: ChatMode, conversationId?: string, channelId?: string | null, projectId?: string | null): Promise<ConversationView> {
+export function uploadAttachment(file: File): Promise<AttachmentRef> {
+  const form = new FormData();
+  form.append('file', file);
+  return request('/uploads', { method: 'POST', body: form });
+}
+
+export function sendMessage(prompt: string, mode: ChatMode, conversationId?: string, channelId?: string | null, projectId?: string | null, attachments?: AttachmentRef[]): Promise<ConversationView> {
   return request('/conversations/messages', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, mode, conversationId, channelId, projectId }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, mode, conversationId, channelId, projectId, attachments }),
   });
 }
 
