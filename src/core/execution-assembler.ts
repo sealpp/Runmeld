@@ -11,6 +11,7 @@ export function selectExecutionProfile(ticket: TicketSpec, profiles: readonly Pr
 type WorkspaceResolver = (task: TaskRecord, ticket: TicketSpec, baseDelivery?: DeliverySource) => {
   workspace: WorkspaceBinding;
   documents: ContextDocument[];
+  previousDeliveryText?: string;
 };
 
 type AttemptBinding = Pick<ExecutionSpec, 'attemptId' | 'attemptNo' | 'sessionId' | 'profile'>;
@@ -81,6 +82,7 @@ export class ExecutionAssembler {
       if (memory.length > 0) resources.memory = memory;
       if (skills.length > 0) resources.skills = skills;
       context.documents = documents;
+      if (resolved.previousDeliveryText) context.previousDeliveryText = resolved.previousDeliveryText;
     } else if (runtime?.adapter === 'codex') {
       resources.workspace = [];
     }

@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { LeaseBusyError, LeaseLostError, NotFoundError, RunmeldError } from '../core/errors.ts';
 import type { EventRecord, TaskRecord, TaskSnapshot, TaskState } from '../core/types.ts';
-import type { Conversation, ConversationSummary } from '../shared/dashboard.ts';
+import type { ChannelDetails, Conversation, ConversationSummary } from '../shared/dashboard.ts';
+import type { ClusterScope } from '../shared/cluster.ts';
 import { readCluster } from './cluster.ts';
+import { DEMO_TASK, TASK_CHANNEL } from './scope.ts';
 
 export type EventInput = Pick<EventRecord, 'id' | 'type'> &
   Partial<Pick<EventRecord, 'ticketId' | 'attemptId' | 'payload'>>;
@@ -90,18 +92,32 @@ export class SqliteStore {
     `).run(conversation.id, JSON.stringify(conversation));
   }
 
-  list(): TaskRecord[] {
-    const rows = this.#database.prepare("SELECT snapshot FROM tasks ORDER BY json_extract(snapshot, '$.task.createdAt'), id")
-      .all() as unknown as Pick<TaskRow, 'snapshot'>[];
-    return rows.map((row) => (JSON.parse(row.snapshot) as TaskState).task);
+  list(scope?: 'workspace' | 'examples'): TaskRecord[] {
+    const filter = scope ? `WHERE ${scope === 'examples' ? '' : 'NOT '}${DEMO_TASK}` : '';
+    const rows = this.#database.prepare(`SELECT json_extract(snapshot, '$.task') AS task FROM tasks ${filter} ORDER BY json_extract(snapshot, '$.task.createdAt'), id`).all();
+    return rows.map(({ task }) => JSON.parse(String(task)) as TaskRecord);
   }
 
-  listProjectTasks(projectId: string): TaskRecord[] {
-    return this.list().filter((task) => task.project?.id === projectId);
+  channelTasks(channelId: string): TaskRecord[] {
+    const rows = this.#database.prepare(`SELECT json_extract(snapshot, '$.task') AS task FROM tasks
+      WHERE ${TASK_CHANNEL} = ? AND NOT ${DEMO_TASK}
+      ORDER BY json_extract(snapshot, '$.task.createdAt'), id`).all(channelId);
+    return rows.map(({ task }) => JSON.parse(String(task)) as TaskRecord);
   }
 
-  cluster(isPlanning: (id: string) => boolean) {
-    return this.#transaction(() => readCluster(this.#database, isPlanning, Date.now()), 'BEGIN');
+  channelDetails(projectId: string): ChannelDetails | undefined {
+    const row = this.#database.prepare('SELECT name, description, archived FROM channel_details WHERE project_id = ?').get(projectId);
+    if (row) return { name: String(row.name), description: String(row.description), archived: Boolean(row.archived) };
+  }
+
+  saveChannelDetails(projectId: string, details: ChannelDetails): void {
+    this.#database.prepare(`INSERT INTO channel_details (project_id, name, description, archived) VALUES (?, ?, ?, ?)
+      ON CONFLICT(project_id) DO UPDATE SET name=excluded.name, description=excluded.description, archived=excluded.archived`)
+      .run(projectId, details.name, details.description, Number(details.archived));
+  }
+
+  cluster(isPlanning: (id: string) => boolean, scope: ClusterScope = { kind: 'workspace' }) {
+    return this.#transaction(() => readCluster(this.#database, isPlanning, Date.now(), scope), 'BEGIN');
   }
 
   inspect(taskId: string): TaskSnapshot {

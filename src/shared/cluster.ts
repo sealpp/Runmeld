@@ -1,12 +1,27 @@
 import type { EventRecord, TaskStatus } from '../core/types.ts';
 import type { ExecutionResource } from '../core/resources.ts';
+import type { ChatTurn } from './dashboard.ts';
 
 export const CLUSTER_HISTORY_LIMIT = 30;
+export type ClusterScope = { kind: 'workspace' | 'examples' } | { kind: 'channel'; id: string };
+
+export interface ChannelActivity {
+  id: string;
+  conversationId: string;
+  prompt: string;
+  createdAt: string;
+  attachmentCount: number;
+  taskId: string | null;
+  status: TaskStatus | ClusterRequest['status'] | 'ANSWERED';
+  reply: NonNullable<ChatTurn['reply']> | null;
+  latest: boolean;
+}
 
 interface WorkSummary {
   id: string;
   goal: string;
   projectId: string | null;
+  channelId: string | null;
   updatedAt: string;
 }
 
@@ -44,4 +59,5 @@ export interface ClusterSnapshot {
   observedAt: string;
   items: ClusterItem[];
   events: ClusterEvent[];
+  activity?: ChannelActivity[];
 }

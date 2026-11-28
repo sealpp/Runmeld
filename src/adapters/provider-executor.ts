@@ -33,6 +33,7 @@ function executionContext(spec: ExecutionSpec) {
   });
   return JSON.stringify({
     goal: spec.context.goal, request: spec.context.request, attachments: spec.context.attachments, objective: spec.ticket.objective, acceptance: spec.ticket.acceptance, handoffs,
+    previousDeliveryText: spec.context.previousDeliveryText,
     documents: spec.context.documents?.map(({ path, kind, content }) => ({ path, kind, content })),
     attachmentPaths: spec.context.attachments?.map((attachment) => ({ ...attachment, path: attachmentWorkspacePath(attachment) })),
   });

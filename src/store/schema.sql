@@ -24,3 +24,10 @@ CREATE TABLE IF NOT EXISTS conversations (
   id TEXT PRIMARY KEY,
   snapshot TEXT NOT NULL CHECK (json_valid(snapshot))
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS channel_details (
+  project_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  archived INTEGER NOT NULL CHECK (archived IN (0, 1))
+) STRICT;

@@ -27,6 +27,7 @@ export interface ContextPacket {
   request?: string;
   attachments?: AttachmentRef[];
   handoffs: Handoff[];
+  previousDeliveryText?: string;
   baseDelivery?: DeliverySource;
   documents?: ContextDocument[];
 }

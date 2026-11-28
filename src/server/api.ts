@@ -9,7 +9,7 @@ import { Controller } from '../core/controller.ts';
 import { errorMessage, LeaseBusyError, NotFoundError, RunmeldError } from '../core/errors.ts';
 import { ExecutionAssembler } from '../core/execution-assembler.ts';
 import { isTerminalTask } from '../core/state-machine.ts';
-import { AttachmentRefSchema, IdSchema } from '../core/types.ts';
+import { AttachmentRefSchema, IdSchema, ProjectPathSchema } from '../core/types.ts';
 import { RuleDecisionEngine } from '../decision/rule.ts';
 import { DEMO_SCENARIOS, MODEL_ROLES } from '../shared/dashboard.ts';
 import type { DashboardRun } from '../shared/dashboard.ts';
@@ -26,6 +26,10 @@ import type { ProviderConfig, SettingsStore } from './settings.ts';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const modelRole = z.enum(MODEL_ROLES);
+const channelFields = z.strictObject({ name: z.string().trim().min(1).max(64), description: z.string().trim().max(300) });
+const newChannel = channelFields.extend({ description: channelFields.shape.description.default(''), projectId: ProjectPathSchema.pipe(IdSchema)
+  .refine((id) => id.length <= 56, '项目标识最多 56 个字符').optional() });
+const channelUpdate = channelFields.extend({ archived: z.boolean() }).partial().refine((input) => Object.keys(input).length > 0);
 const chatInput = z.strictObject({
   conversationId: z.string().max(64).optional(),
   prompt: z.string().trim().min(1).max(8000),
@@ -38,9 +42,18 @@ const chatInput = z.strictObject({
 
 export function createDashboardApi(store: SqliteStore, settings: SettingsStore, files: ProjectFiles) {
   const api = new Hono();
-  const channels = new ChannelRegistry(files);
+  const channels = new ChannelRegistry(files, store);
   const assembler = new ExecutionAssembler((task, ticket, base) => {
-    if (!base) return files.resolveWorkspace(task, ticket);
+    if (!base) {
+      const workspace = files.resolveWorkspace(task, ticket);
+      if (!task.parentTaskId) return workspace;
+      const parent = store.inspect(task.parentTaskId);
+      if (parent.task.project?.id !== task.project?.id || parent.task.project?.revision !== task.project?.revision
+        || (parent.task.channelId && parent.task.channelId !== task.channelId)) throw new RunmeldError('前置交付不属于当前项目频道。');
+      const accepted = finalAttempt(parent);
+      const previousDeliveryText = accepted?.profile.runtime?.adapter === 'openai' ? accepted.result?.output?.slice(0, 12_000) : undefined;
+      return { ...workspace, previousDeliveryText };
+    }
     const source = store.read(base.taskId);
     const approved = source.attempts.find(({ id, status }) => id === base.attemptId && status === 'SUCCEEDED');
     if (source.task.project?.id !== task.project?.id || source.task.project?.revision !== task.project?.revision
@@ -97,13 +110,29 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
   });
 
   api.get('/cluster', (context) => context.json(store.cluster((id) => conversations.isPlanning(id))));
-  api.get('/tasks', (context) => context.json(store.list().reverse()));
+  api.get('/examples/cluster', (context) => context.json(store.cluster(() => false, { kind: 'examples' })));
+  api.get('/examples/tasks', (context) => context.json(store.list('examples').reverse()));
+  api.get('/tasks', (context) => context.json(store.list('workspace').reverse()));
   api.get('/tasks/:id', (context) => context.json(inspect(context.req.param('id'))));
   api.get('/projects', (context) => context.json({ projects: files.projectIds() }));
   api.get('/channels', (context) => context.json({ channels: channels.list() }));
+  api.post('/channels', bodyLimit({ maxSize: 4096 }), async (context) => {
+    const input = newChannel.safeParse(await context.req.json().catch(() => null));
+    if (!input.success) throw new RunmeldError('请填写频道名称，并检查项目标识或说明。');
+    return context.json(channels.create(input.data.name, input.data.description, input.data.projectId), 201);
+  });
+  api.put('/channels/:id', bodyLimit({ maxSize: 4096 }), async (context) => {
+    const input = channelUpdate.safeParse(await context.req.json().catch(() => null));
+    if (!input.success) throw new RunmeldError('请检查要更新的频道资料。');
+    return context.json(channels.update(context.req.param('id'), input.data));
+  });
+  api.get('/channels/:id/cluster', (context) => {
+    const channel = channels.require(context.req.param('id'));
+    return context.json(store.cluster((id) => conversations.isPlanning(id), { kind: 'channel', id: channel.id }));
+  });
   api.get('/channels/:id/state', (context) => {
     const channel = channels.require(context.req.param('id'));
-    const tasks = store.listProjectTasks(channel.project.id);
+    const tasks = store.channelTasks(channel.id);
     return context.json({ channel, activeTasks: tasks.filter(({ status }) => !isTerminalTask(status)), recentTasks: tasks.slice(-20).reverse() });
   });
   api.post('/uploads', bodyLimit({ maxSize: 100 * 1024 * 1024 + 16_384 }), async (context) => {
@@ -153,14 +182,14 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
   });
 
   api.get('/conversations', (context) => context.json(store.listConversations()));
-  api.get('/conversations/:id', (context) => context.json(conversations.read(context.req.param('id'))));
+  api.get('/conversations/:id', (context) => context.json(conversations.read(context.req.param('id'), context.req.query('channelId'))));
   api.post('/conversations/messages', bodyLimit({ maxSize: 65_536 }), async (context) => {
     const input = chatInput.safeParse(await context.req.json().catch(() => null));
     if (!input.success) throw new RunmeldError('请输入 1 到 8,000 字符的需求。');
     const { conversationId, prompt, mode, channelId, projectId, actorId, attachments } = input.data;
     return context.json(conversations.send(conversationId, prompt, mode, settings.read(), channelId, projectId, actorId, attachments), 202);
   });
-  api.post('/conversations/:id/cancel', (context) => context.json(conversations.cancel(context.req.param('id'))));
+  api.post('/conversations/:id/cancel', (context) => context.json(conversations.cancel(context.req.param('id'), context.req.query('channelId'))));
 
   api.get('/tasks/:id/download', (context) => {
     const state = store.inspect(context.req.param('id'));

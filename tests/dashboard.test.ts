@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openLocalDashboard } from '../src/server/local.ts';
 import { makePlan } from '../src/server/planner.ts';
 import { SettingsStore } from '../src/server/settings.ts';
-import type { ChatMode, ConversationView, CreatedRun, DashboardRun, DemoScenario, ProviderSettings } from '../src/shared/dashboard.ts';
+import type { ChannelSummary, ChatMode, ConversationView, CreatedRun, DashboardRun, DemoScenario, ProviderSettings } from '../src/shared/dashboard.ts';
 import type { ClusterSnapshot } from '../src/shared/cluster.ts';
 import { clusterView, workState } from '../web/src/cluster-model.ts';
 import { WIDE_LAYOUT, executorSlots } from '../web/src/architecture-layout.ts';
@@ -96,6 +96,94 @@ describe('shared execution cluster', () => {
     const remaining = await cluster();
     expect(clusterView(remaining).workers).toMatchObject([{ taskId: second }]);
     expect(workState(remaining.items.find(({ id }) => id === first)!)).toMatchObject({ group: 'ended' });
+  });
+});
+
+describe('project channels', () => {
+  const create = (name: string, projectId: string) => api<ChannelSummary>('/channels', { name, projectId });
+  const post = (channelId: string, prompt: string, conversationId?: string) => api<ConversationView>('/conversations/messages', { channelId, prompt, conversationId });
+  const scoped = (channel: ChannelSummary) => api<ClusterSnapshot>(`/channels/${channel.id}/cluster`);
+
+  it('persists channel settings and history, enforces the destination and reopens archived channels', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    const first = await create('活动开发', 'events');
+    const second = await create('调研', 'research');
+    await expect(create('重复绑定', 'events')).rejects.toThrow('已有频道');
+    await expect(send('缺少频道')).rejects.toThrow('目标项目');
+    await expect(post('channel-missing', '错误频道')).rejects.toThrow('有效的项目频道');
+    const chat = await post(first.id, '需要澄清受众');
+    const clarification = await waitForTurn(chat.id);
+    expect((await scoped(first)).activity).toMatchObject([{ id: clarification.id, status: 'CLARIFY', reply: { text: '这篇文章写给谁？' } }]);
+    await expect(post(second.id, '接管请求', chat.id)).rejects.toThrow('另一个频道');
+    await expect(api(`/conversations/${chat.id}?channelId=${second.id}`)).rejects.toThrow('另一个频道');
+    await post(first.id, '写给社区读者', chat.id);
+    const delivered = await waitForTurn(chat.id);
+    expect((await scoped(first)).activity).toMatchObject([{ taskId: delivered.id, status: 'COMPLETED' }, { id: clarification.id, latest: false, status: 'ANSWERED' }]);
+    const download = await dashboard.app.request(`http://127.0.0.1/api/tasks/${delivered.id}/download`);
+    expect(await download.text()).toContain('街区读书会');
+    await api(`/channels/${first.id}`, { name: '社区活动', description: '活动页和报名', archived: true }, 'PUT');
+    await expect(post(first.id, '归档后输入')).rejects.toThrow('已归档');
+    await dashboard.close();
+    dashboard = openLocalDashboard(data);
+    const { channels } = await api<{ channels: ChannelSummary[] }>('/channels');
+    expect(channels.find(({ id }) => id === first.id)).toMatchObject({ name: '社区活动', archived: true, canPost: false, project: { id: 'events' } });
+    expect((await scoped(first)).activity?.[0]?.taskId).toBe(delivered.id);
+    expect((await scoped(second)).activity).toEqual([]);
+    await api(`/channels/${first.id}`, { archived: false }, 'PUT');
+    const reopened = await post(first.id, '新需求');
+    expect((await waitForTurn(reopened.id)).task?.status).toBe('COMPLETED');
+  });
+
+  it('keeps real, per-channel and example events independent while a slower run stays active', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    const first = await create('编辑', 'editorial');
+    const second = await create('活动', 'community');
+    gateway.stalledModels.add('fixture-writer');
+    const slow = await post(first.id, '一项还在执行的工作');
+    await vi.waitFor(async () => expect(clusterView(await scoped(first)).workers).toHaveLength(1));
+    await expect(api(`/conversations/${slow.id}/cancel?channelId=${second.id}`, {})).rejects.toThrow('另一个频道');
+    gateway.stalledModels.delete('fixture-writer');
+    const sample = await api<CreatedRun>('/runs', { scenario: 'workshop', variant: 'weekend' });
+    const fast = await post(second.id, '可以独立交付的活动介绍');
+    expect((await waitForTurn(fast.id)).task?.status).toBe('COMPLETED');
+    const workspace = await api<ClusterSnapshot>('/cluster');
+    expect(workspace.activity).toBeUndefined();
+    expect(clusterView(workspace).workers.map(({ taskId }) => taskId)).toEqual([slow.turns[0]!.id]);
+    const productIds = [slow.turns[0]!.id, fast.turns[0]!.id];
+    expect(new Set(workspace.items.map(({ id }) => id))).toEqual(new Set(productIds));
+    expect(new Set(workspace.events.map(({ taskId }) => taskId))).toEqual(new Set(productIds));
+    for (const [channel, taskId] of [[first, productIds[0]], [second, productIds[1]]] as const) {
+      const feed = await scoped(channel);
+      expect(feed.items.map(({ id }) => id)).toEqual([taskId]);
+      expect(new Set(feed.events.map((event) => event.taskId))).toEqual(new Set([taskId]));
+      expect(feed.activity).toMatchObject([{ taskId }]);
+    }
+    const examples = await api<ClusterSnapshot>('/examples/cluster');
+    expect(examples.items.map(({ id }) => id)).toEqual([sample.task.id]);
+    expect(new Set(examples.events.map(({ taskId }) => taskId))).toEqual(new Set([sample.task.id]));
+  });
+
+  it('passes only the accepted result of a routed same-channel revision into execution', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    const first = await create('读书会', 'reading');
+    const second = await create('设计', 'design');
+    const chat = await post(first.id, '准备读书会邀请');
+    const accepted = await waitForTurn(chat.id);
+    const revision = JSON.stringify({ kind: 'plan', goal: '精简邀请', outputTicketId: 'edit',
+      route: { action: 'change_task', targetTaskId: accepted.id, reason: '修改原文' },
+      tickets: [{ id: 'edit', kind: 'write', objective: '精简已交付的邀请', dependencies: [], acceptance: ['提供新邀请'] }] });
+    gateway.plannerReplies.push(revision);
+    const next = await post(first.id, '把邀请精简成一句', chat.id);
+    expect((await waitForTurn(next.id)).task).toMatchObject({ parentTaskId: accepted.id, channelId: first.id, status: 'COMPLETED' });
+    const input = gateway.requests.findLast(({ model }) => model === 'fixture-writer')?.messages?.at(-1)?.content ?? '{}';
+    expect(JSON.parse(input).previousDeliveryText).toContain('街区读书会');
+    gateway.plannerReplies.push(revision);
+    const wrong = await post(second.id, '修改另一个频道的邀请');
+    expect((await waitForTurn(wrong.id)).reply?.text).toContain('不属于当前项目频道');
+    const fresh = await post(first.id, '新开一份海报文案');
+    expect((await waitForTurn(fresh.id)).task?.status).toBe('COMPLETED');
+    const independent = gateway.requests.findLast(({ model }) => model === 'fixture-writer')?.messages?.at(-1)?.content ?? '{}';
+    expect(JSON.parse(independent).previousDeliveryText).toBeUndefined();
   });
 });
 

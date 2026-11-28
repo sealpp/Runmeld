@@ -44,6 +44,7 @@ function plannerInstructions(mode: ChatMode): string {
 仅当缺少的信息会改变最终交付或验收，返回 {"kind":"clarify","question":"最必要的问题"}。其余情况采用合理假设继续。
 当前为 ${mode} 模式。${modeRules}
 先判断本次输入属于哪个动作。没有明确关联对象时使用 create_task。已有任务的后续要求使用 continue_task，改变已交付结果使用 change_task。返回 route，其中 action 是动作，reason 说明依据，targetTaskId 在继续或修改时填写。route 只描述建议，系统会再次检查权限和状态。
+state.tasks 是当前频道的任务索引。用户在某条请求里继续交流时，state.replyToTaskId 指明这次回复的对象。结合本次要求决定要继续、修改或新建任务。
 完整计划格式为 {"kind":"plan","route":{"action":"create_task","reason":"这是一个新的交付目标"},"goal":"最终交付目标","outputTicketId":"deliver","tickets":[{"id":"deliver","objective":"具体交付内容","kind":"${mode === 'code' ? 'code' : mode === 'content' ? 'write' : 'write 或 code'}","dependencies":[],"acceptance":["可观察的验收条件"]}]}。示例中的字段均为必填，只使用约定字段。
 计划包含 1 到 ${MAX_TICKETS} 张票。ID 唯一，长 1 到 64 个字符，以 ASCII 字母或数字开头，其余字符可用 ASCII 字母、数字、点、下划线或短横线。dependencies 是开工必需的前置票 ID 数组，无依赖填 []，不得成环。outputTicketId 填写最终交付票的 id，该票必须直接或间接依赖所有其他票，直接产出供用户使用的成果。
 每张票的 acceptance 必须是 1 到 ${MAX_CRITERIA} 条可观察验收条件的字符串数组。检查较多时合并相关条件。goal、objective、question 和每条验收条件都是 1 到 ${MAX_TEXT_LENGTH} 个字符的文本。
@@ -129,7 +130,7 @@ export function validatePlan(raw: unknown, config: ProviderConfig, mode: ChatMod
     goal: plan.goal,
     outputTicketId: plan.outputTicketId,
     budget: { maxAttempts: plan.tickets.length * 2 },
-    profiles: profilesFor(config, mode),
+    profiles: profilesFor(config, mode === 'auto' && !ordered.some((ticket) => ticket.kind === 'code') ? 'content' : mode),
     tickets: ordered.map((ticket) => ({
       id: ticket.id,
       objective: ticket.objective,

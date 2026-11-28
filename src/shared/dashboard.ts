@@ -12,10 +12,14 @@ export interface ChannelSummary {
   id: string;
   name: string;
   teamId: string;
-  project: ProjectBinding;
+  project: Pick<ProjectBinding, 'id'>;
+  description: string;
+  archived: boolean;
   memberIds: string[];
   canPost: boolean;
 }
+
+export type ChannelDetails = Pick<ChannelSummary, 'name' | 'description' | 'archived'>;
 
 export interface ProjectStateSummary {
   channel: ChannelSummary;
