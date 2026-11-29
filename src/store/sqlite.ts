@@ -110,6 +110,11 @@ export class SqliteStore {
     if (row) return { name: String(row.name), description: String(row.description), archived: Boolean(row.archived) };
   }
 
+  channelProjectIds(): string[] {
+    return (this.#database.prepare('SELECT project_id AS projectId FROM channel_details ORDER BY project_id').all() as unknown as { projectId: string }[])
+      .map(({ projectId }) => projectId);
+  }
+
   saveChannelDetails(projectId: string, details: ChannelDetails): void {
     this.#database.prepare(`INSERT INTO channel_details (project_id, name, description, archived) VALUES (?, ?, ?, ?)
       ON CONFLICT(project_id) DO UPDATE SET name=excluded.name, description=excluded.description, archived=excluded.archived`)

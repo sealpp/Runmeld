@@ -8,7 +8,7 @@
 
 A task-centric runtime for composing, scheduling, and executing heterogeneous AI capabilities with isolated context and verifiable outcomes.
 
-The workspace opens on **集群总览**, a live view of requests, tasks, and executors across projects. Open a channel in the sidebar, or create one with **+**. Each channel binds to one project. Submit work in **频道动态**, answer clarification requests there, and download accepted results. Select a task in **任务队列** to inspect its tickets, dependencies, and replay. Each task advances as its dependencies are satisfied.
+The workspace opens on your most recently used **project channel**. If no channel exists, describe the work you want to organize and Runmeld suggests a channel name and description for confirmation. A channel is the project context for its requests, tasks, resources, and accepted results. Submit work in **频道动态**, answer clarification requests there, and inspect tickets from **任务队列**. The experimental scenarios remain in a separate demo area.
 
 ## Quick Start
 

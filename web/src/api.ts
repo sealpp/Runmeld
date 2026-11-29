@@ -22,18 +22,23 @@ export function listExamples(signal?: AbortSignal): Promise<TaskRecord[]> {
   return request('/examples/tasks', { signal });
 }
 
-export function useCluster(path: string) {
+export function useCluster(path: string | null) {
   const [feed, setFeed] = useState<{ path: string; snapshot: ClusterSnapshot | null; error: string | null } | null>(null);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
+    if (!path) {
+      setFeed(null);
+      return;
+    }
+    const endpoint = path;
     const control = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const snapshot = await request<ClusterSnapshot>(path, { signal: control.signal });
-        if (!control.signal.aborted) setFeed({ path, snapshot, error: null });
+        const snapshot = await request<ClusterSnapshot>(endpoint, { signal: control.signal });
+        if (!control.signal.aborted) setFeed({ path: endpoint, snapshot, error: null });
       } catch (failure) {
-        if (!control.signal.aborted) setFeed((previous) => ({ path, snapshot: previous?.path === path ? previous.snapshot : null, error: errorText(failure) }));
+        if (!control.signal.aborted) setFeed((previous) => ({ path: endpoint, snapshot: previous?.path === endpoint ? previous.snapshot : null, error: errorText(failure) }));
       } finally {
         if (!control.signal.aborted) timer = setTimeout(refresh, document.hidden ? 4000 : 850);
       }
@@ -117,6 +122,12 @@ export function removeResource(kind: ManagedResourceKind, id: string): Promise<v
 export function saveChannel(input: Partial<ChannelDetails> & { projectId?: string }, id?: string): Promise<ChannelSummary> {
   return request(id ? `/channels/${encodeURIComponent(id)}` : '/channels', {
     method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
+}
+
+export function suggestChannel(prompt: string): Promise<{ name: string; description: string; source: 'model' | 'local' }> {
+  return request('/channels/suggest', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }),
   });
 }
 

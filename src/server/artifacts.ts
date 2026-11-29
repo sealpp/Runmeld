@@ -126,9 +126,14 @@ export class ProjectFiles {
   }
 
   projectResources(project: ProjectBinding): ProjectResource[] {
+    if (!this.projectIds().includes(project.id)) return [];
     return this.#boundFiles(project).filter(({ path }) => path === 'AGENTS.md' || path.startsWith('.agents/')).map(({ path, sha256 }) => ({
       path, sha256, scope: 'project', kind: documentKind(path),
     }));
+  }
+
+  projectResourcesById(projectId: string): ProjectResource[] {
+    return this.projectResources(this.bindProject(projectId));
   }
 
   #boundFiles(project: ProjectBinding): ProjectFile[] {

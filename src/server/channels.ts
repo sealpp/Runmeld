@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { IdSchema } from '../core/types.ts';
 import { RunmeldError } from '../core/errors.ts';
 import { LOCAL_MEMBER_ID } from '../shared/dashboard.ts';
@@ -28,12 +29,7 @@ export class ChannelRegistry {
   }
 
   list(): ChannelSummary[] {
-    const ids = this.#files.projectIds();
-    if (ids.length === 0) {
-      const project = this.#files.bindProject(DEFAULT_PROJECT_ID);
-      ids.push(project.id);
-    }
-    return ids.map((id) => this.#channel(id));
+    return [...new Set([...this.#files.projectIds(), ...this.#store.channelProjectIds()])].sort().map((id) => this.#channel(id));
   }
 
   get(id: string | undefined): ChannelSummary | undefined {
@@ -57,12 +53,13 @@ export class ChannelRegistry {
   }
 
   create(name: string, description: string, projectId?: string): ChannelSummary {
-    if (projectId && this.#files.projectIds().some((id) => id.toLowerCase() === projectId.toLowerCase())) {
+    const existing = new Set(this.list().map(({ project }) => project.id.toLowerCase()));
+    if (projectId && existing.has(projectId.toLowerCase())) {
       throw new RunmeldError('这个项目已有频道，请从侧栏进入。');
     }
-    const project = this.#files.bindProject(projectId);
-    this.#store.saveChannelDetails(project.id, { name, description, archived: false });
-    return this.#channel(project.id);
+    const id = projectId ?? `project-${randomUUID()}`;
+    this.#store.saveChannelDetails(id, { name, description, archived: false });
+    return this.#channel(id);
   }
 
   update(id: string, patch: Partial<ChannelDetails>): ChannelSummary {

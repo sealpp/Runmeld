@@ -26,6 +26,7 @@ import type { ProviderConfig, SettingsStore } from './settings.ts';
 import { MANAGED_RESOURCE_KINDS } from '../shared/resources.ts';
 import type { ManagedResourceKind } from '../shared/resources.ts';
 import type { ResourceStore } from './resources.ts';
+import { suggestChannel } from './channel-suggestion.ts';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const modelRole = z.enum(MODEL_ROLES);
@@ -124,6 +125,12 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
     if (!input.success) throw new RunmeldError('请填写频道名称，并检查项目标识或说明。');
     return context.json(channels.create(input.data.name, input.data.description, input.data.projectId), 201);
   });
+  api.post('/channels/suggest', bodyLimit({ maxSize: 16_384 }), async (context) => {
+    const input = z.strictObject({ prompt: z.string().trim().min(1).max(8000) }).safeParse(await context.req.json().catch(() => null));
+    if (!input.success) throw new RunmeldError('请先描述准备长期处理的事情。');
+    const signal = AbortSignal.any([context.req.raw.signal, AbortSignal.timeout(12_000)]);
+    return context.json(await suggestChannel(settings.read(), input.data.prompt, signal));
+  });
   api.put('/channels/:id', bodyLimit({ maxSize: 4096 }), async (context) => {
     const input = channelUpdate.safeParse(await context.req.json().catch(() => null));
     if (!input.success) throw new RunmeldError('请检查要更新的频道资料。');
@@ -152,7 +159,7 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
   });
   api.get('/channels/:id/resources', (context) => {
     const channel = channels.require(context.req.param('id'));
-    return context.json({ channel, resources: files.projectResources(files.bindProject(channel.project.id)) });
+    return context.json({ channel, resources: files.projectResourcesById(channel.project.id) });
   });
   api.post('/uploads', bodyLimit({ maxSize: 100 * 1024 * 1024 + 16_384 }), async (context) => {
     const form = await context.req.raw.formData().catch(() => null);

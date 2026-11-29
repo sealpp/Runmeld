@@ -253,6 +253,23 @@
 .resource-empty { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 110px; padding: 16px; color: var(--muted); font-size: 12px; text-align: center; }
 .resource-empty svg { flex: none; color: #559274; }
 .resource-empty a { color: #176548; font-weight: 650; }
+.channel-create-page { max-width: 790px; }
+.channel-create-hero { display: grid; justify-items: start; gap: 8px; padding: clamp(40px, 10vh, 90px) 0 24px; }
+.channel-create-mark { display: grid; place-items: center; width: 54px; height: 54px; margin-bottom: 8px; border: 1px solid #b9d8c5; border-radius: 16px; color: #13745a; background: #e7f5eb; }
+.channel-create-hero h1 { font-size: 30px; font-weight: 720; letter-spacing: -.04em; }
+.channel-create-hero p { max-width: 590px; color: var(--muted); font-size: 14px; line-height: 1.65; }
+.channel-intent-form, .channel-card-form { display: grid; gap: 12px; padding: 16px; border: 1px solid #c7ddd0; border-radius: 14px; background: white; box-shadow: 0 8px 24px #193e280b; }
+.channel-intent-form > label, .channel-card-form > label { color: #365c4a; font-size: 13px; font-weight: 650; }
+.channel-intent-form textarea, .channel-card-form :is(input, textarea) { width: 100%; margin-top: 7px; padding: 10px 11px; border: 1px solid #bcd2c3; border-radius: 8px; color: var(--ink); background: #fbfdfb; line-height: 1.65; resize: vertical; outline: none; }
+.channel-intent-form textarea:focus, .channel-card-form :is(input, textarea):focus { border-color: #6aad8d; box-shadow: 0 0 0 3px #dff2e5; }
+.channel-create-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 7px; padding-top: 4px; }
+.channel-create-actions .button-primary { margin-left: auto; }
+.channel-card-source { display: flex; align-items: center; gap: 6px; color: #3f765d; font-size: 12px; }
+.channel-card-source svg { flex: none; }
+.channel-card-source .text-link { margin-left: auto; }
+.channel-card-boundary { display: flex; align-items: flex-start; gap: 7px; padding: 9px 10px; border-radius: 7px; color: #53695d; background: #f1f7f2; font-size: 11px; line-height: 1.5; }
+.channel-card-boundary svg { flex: none; margin-top: 1px; color: #478267; }
+.channel-create-error { margin-top: 12px; }
 .parallel-scenario { padding: 17px 20px; gap: 14px; margin-bottom: 16px; }
 .parallel-scenario > svg { color: #297254; }
 .parallel-scenario div { flex: 1; }

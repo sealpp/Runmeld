@@ -1,10 +1,10 @@
-import { Archive, ArchiveRestore, ChevronRight, FolderCode, Hash, MessageCircle, Paperclip, Reply, Users, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, ChevronRight, FolderCode, Hash, MessageCircle, Paperclip, Reply, Sparkles, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChannelActivity } from '../../src/shared/cluster.ts';
 import type { ChannelSummary } from '../../src/shared/dashboard.ts';
-import { downloadUrl, errorText, saveChannel } from './api.ts';
+import { downloadUrl, errorText, saveChannel, suggestChannel } from './api.ts';
 import { clock, statusView } from './labels.ts';
 
 export function channelUrl(id: string, params?: Record<string, string>) {
@@ -42,6 +42,51 @@ export function ChannelDialog({ channel, close, saved }: { channel?: ChannelSumm
       <footer>{channel && <button type="button" className="text-link" disabled={saving} onClick={(event) => void save(event, !channel.archived)}>{channel.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}{channel.archived ? '恢复频道' : '归档频道'}</button>}
         <button type="button" className="button button-secondary" disabled={saving} onClick={close}>取消</button><button className="button button-primary" disabled={saving || !name.trim()}>{channel ? '保存' : '创建频道'}</button></footer>
     </form></dialog>;
+}
+
+export function ChannelCreatePage({ created }: { created: (channel: ChannelSummary) => void }) {
+  const [prompt, setPrompt] = useState('');
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [stage, setStage] = useState<'prompt' | 'card'>('prompt');
+  const [source, setSource] = useState<'model' | 'local' | 'manual'>('manual');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function generate(event: FormEvent) {
+    event.preventDefault();
+    if (!prompt.trim() || busy) return;
+    setBusy(true); setError('');
+    try {
+      const suggestion = await suggestChannel(prompt.trim());
+      setName(suggestion.name); setDescription(suggestion.description); setSource(suggestion.source); setStage('card');
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true); setError('');
+    try { created(await saveChannel({ name: name.trim(), description: description.trim() })); }
+    catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="main-content channel-create-page"><Link className="text-link page-back" to="/"><ArrowLeft size={15} />返回最近频道</Link>
+    <section className="channel-create-hero"><span className="channel-create-mark"><Hash size={28} /></span><span className="resource-dialog-kicker">NEW CHANNEL</span><h1>创建一个项目频道</h1><p>先确定这个频道要长期处理什么。频道确认后，再从频道内部提交具体任务。</p></section>
+    {stage === 'prompt' ? <form className="channel-intent-form" onSubmit={(event) => { void generate(event); }}>
+      <label htmlFor="channel-intent">你准备长期处理什么？</label><textarea id="channel-intent" autoFocus rows={5} maxLength={8000} value={prompt} placeholder="例如：持续推进社区活动报名网站，包括页面、数据和后续迭代。" onChange={(event) => setPrompt(event.target.value)} />
+      <div className="channel-create-actions"><button type="button" className="button button-secondary" onClick={() => { setStage('card'); setSource('manual'); }}><Hash size={15} />手动填写空频道</button><button type="submit" className="button button-primary" disabled={!prompt.trim() || busy}>{busy ? '正在生成' : '生成频道信息'}{busy ? <Sparkles size={15} className="spin" /> : <ArrowRight size={15} />}</button></div>
+    </form> : <form className="channel-card-form" onSubmit={(event) => { void create(event); }}>
+      <div className="channel-card-source"><Sparkles size={15} />{source === 'model' ? '根据你的描述生成' : source === 'local' ? '根据本地规则生成' : '手动填写'}<button type="button" className="text-link" onClick={() => setStage('prompt')}>重新描述</button></div>
+      <label>频道名称<input autoFocus required maxLength={64} value={name} placeholder="例如：社区活动报名" onChange={(event) => setName(event.target.value)} /></label>
+      <label>频道说明<textarea rows={3} maxLength={300} value={description} placeholder="这个频道长期负责什么？" onChange={(event) => setDescription(event.target.value)} /></label>
+      <div className="channel-card-boundary"><Hash size={15} /><span>只创建频道入口，不初始化项目目录，也不会自动创建任务。</span></div>
+      <div className="channel-create-actions"><button type="button" className="button button-secondary" onClick={() => { setStage('prompt'); setName(''); setDescription(''); }}>返回输入</button><button type="submit" className="button button-primary" disabled={!name.trim() || busy}>{busy ? '正在创建' : '确认创建频道'}<ArrowRight size={15} /></button></div>
+    </form>}
+    {error && <p className="notice notice-danger channel-create-error" role="alert">{error}</p>}
+  </div>;
 }
 
 export function ChannelActivityList({ entries, channel }: { entries: ChannelActivity[]; channel: ChannelSummary }) {

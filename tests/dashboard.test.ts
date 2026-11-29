@@ -18,11 +18,18 @@ import { openProviderFixture } from './provider-fixture.ts';
 let dashboard: ReturnType<typeof openLocalDashboard>;
 let gateway: Awaited<ReturnType<typeof openProviderFixture>>;
 let data: string;
+let defaultChannelId: string;
 
 beforeEach(async () => {
   data = mkdtempSync(join(realpathSync(tmpdir()), 'runmeld-dashboard-test-'));
   dashboard = openLocalDashboard(data);
   gateway = await openProviderFixture();
+  const response = await dashboard.app.request('http://127.0.0.1/api/channels', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '默认项目', description: '', projectId: 'project-default' }),
+  });
+  if (!response.ok) throw new Error(`Unable to prepare test channel: ${await response.text()}`);
+  defaultChannelId = 'channel-project-default';
 });
 
 afterEach(async () => {
@@ -45,7 +52,7 @@ async function api<Result>(path: string, body?: unknown, method = body === undef
 }
 
 function send(prompt: string, mode: ChatMode = 'content', conversationId?: string, projectId?: string) {
-  return api<ConversationView>('/conversations/messages', { prompt, mode, conversationId, projectId });
+  return api<ConversationView>('/conversations/messages', { prompt, mode, conversationId, projectId, channelId: projectId ? `channel-${projectId}` : defaultChannelId });
 }
 
 async function waitForTurn(conversationId: string) {
@@ -108,8 +115,9 @@ describe('project channels', () => {
     await api('/settings', gateway.config, 'PUT');
     const first = await create('活动开发', 'events');
     const second = await create('调研', 'research');
+    expect((await api<{ projects: string[] }>('/projects')).projects).not.toEqual(expect.arrayContaining(['events', 'research']));
     await expect(create('重复绑定', 'events')).rejects.toThrow('已有频道');
-    await expect(send('缺少频道')).rejects.toThrow('目标项目');
+    await expect(api('/conversations/messages', { prompt: '缺少频道', mode: 'content' })).rejects.toThrow('目标项目');
     await expect(post('channel-missing', '错误频道')).rejects.toThrow('有效的项目频道');
     const chat = await post(first.id, '需要澄清受众');
     const clarification = await waitForTurn(chat.id);
@@ -417,7 +425,7 @@ describe('delivery workspace', () => {
     expect(strFromU8(archive['index.html']!)).toContain('<h1>Reading Club</h1>');
   }, 30_000);
 
-  it.skipIf(process.env.RUNMELD_TEST_CODEX !== '1')('resolves the selected project and subdirectory when switching projects in one conversation', async () => {
+  it.skipIf(process.env.RUNMELD_TEST_CODEX !== '1')('resolves the selected project and subdirectory per channel', async () => {
     await api('/settings', gateway.config, 'PUT');
     for (const project of ['room-alpha', 'room-beta']) {
       const root = join(data, 'projects', project);
@@ -434,8 +442,8 @@ describe('delivery workspace', () => {
     const conversation = await send('给第一个房间项目做网页', 'code', undefined, 'room-alpha');
     const firstTurn = await waitForTurn(conversation.id);
     expect(firstTurn.task?.status).toBe('COMPLETED');
-    await send('给第二个房间项目做网页', 'code', conversation.id, 'room-beta');
-    const secondTurn = await waitForTurn(conversation.id);
+    const secondConversation = await send('给第二个房间项目做网页', 'code', undefined, 'room-beta');
+    const secondTurn = await waitForTurn(secondConversation.id);
     expect(secondTurn.task).toMatchObject({ status: 'COMPLETED', project: { id: 'room-beta' } });
     expect(secondTurn.task?.baseDelivery).toBeUndefined();
     const run = await api<DashboardRun>(`/tasks/${secondTurn.id}`);
