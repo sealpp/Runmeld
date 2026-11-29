@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
 import type { TaskRecord } from '../../src/core/types.ts';
 import type { ClusterSnapshot } from '../../src/shared/cluster.ts';
+import type { ManagedResource, ManagedResourceKind, ProjectResource, ResourceSnapshot } from '../../src/shared/resources.ts';
 import type { AttachmentRef, ChannelDetails, ChannelSummary, ChatMode, ConversationSummary, ConversationView, CreatedRun, DashboardRun, DemoScenario, ModelConnection, ModelRole, ProviderSettings, ProviderSettingsInput, UpstreamConnection } from '../../src/shared/dashboard.ts';
 
 async function request<Result>(path: string, init?: RequestInit): Promise<Result> {
@@ -95,6 +96,22 @@ export function listProjects(signal?: AbortSignal): Promise<{ projects: string[]
 
 export function listChannels(signal?: AbortSignal): Promise<{ channels: ChannelSummary[] }> {
   return request('/channels', { signal });
+}
+
+export function listResources(signal?: AbortSignal): Promise<ResourceSnapshot> {
+  return request('/resources', { signal });
+}
+
+export function listProjectResources(channelId: string, signal?: AbortSignal): Promise<{ resources: ProjectResource[] }> {
+  return request(`/channels/${encodeURIComponent(channelId)}/resources`, { signal });
+}
+
+export function addResource(kind: ManagedResourceKind, input: Pick<ManagedResource, 'name' | 'description' | 'locator' | 'enabled'>): Promise<ManagedResource> {
+  return request(`/resources/${kind}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+}
+
+export function removeResource(kind: ManagedResourceKind, id: string): Promise<void> {
+  return request(`/resources/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 export function saveChannel(input: Partial<ChannelDetails> & { projectId?: string }, id?: string): Promise<ChannelSummary> {

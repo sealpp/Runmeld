@@ -6,6 +6,7 @@ import { NotFoundError, RunmeldError } from '../core/errors.ts';
 import type { ContextDocument, ContextReference, WorkspaceBinding } from '../core/ports.ts';
 import { IdSchema, ProjectPathSchema } from '../core/types.ts';
 import type { ArtifactRef, AttachmentRef, DeliverySource, ProjectBinding, TaskRecord, TicketSpec } from '../core/types.ts';
+import type { ProjectResource } from '../shared/resources.ts';
 
 const IGNORED = new Set(['node_modules', 'vendor', 'coverage', '__pycache__', 'credentials.json', 'settings.json.lock', 'me_runmeld', 'refs']);
 const CONTEXT_DIRECTORIES = ['.agents/knowledge', '.agents/experience', '.agents/skills'];
@@ -122,6 +123,12 @@ export class ProjectFiles {
         path, title: Buffer.from(content.subarray(0, 1000)).toString('utf8').match(/^#\s+(.{1,120})/m)?.[1]?.trim(),
       })),
     };
+  }
+
+  projectResources(project: ProjectBinding): ProjectResource[] {
+    return this.#boundFiles(project).filter(({ path }) => path === 'AGENTS.md' || path.startsWith('.agents/')).map(({ path, sha256 }) => ({
+      path, sha256, scope: 'project', kind: documentKind(path),
+    }));
   }
 
   #boundFiles(project: ProjectBinding): ProjectFile[] {

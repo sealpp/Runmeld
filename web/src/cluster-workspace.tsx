@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CLUSTER_HISTORY_LIMIT } from '../../src/shared/cluster.ts';
 import type { ClusterItem, ClusterSnapshot } from '../../src/shared/cluster.ts';
+import type { ExecutionResource } from '../../src/core/resources.ts';
 import type { ChannelSummary, ProviderSettings } from '../../src/shared/dashboard.ts';
 import { downloadUrl } from './api.ts';
 import type { useCluster } from './api.ts';
@@ -11,6 +12,7 @@ import { ChannelActivityList, channelUrl } from './channel-ui.tsx';
 import { clusterView, orderedWork, taskColor, workState } from './cluster-model.ts';
 import type { WorkGroup } from './cluster-model.ts';
 import { ClusterTopology } from './cluster-topology.tsx';
+import { ResourceDialog } from './resource-dialog.tsx';
 import { clock, reasonText, statusView } from './labels.ts';
 
 const GROUPS = [ ['all', '全部'], ['active', '进行中'], ['attention', '需处理'], ['ended', '已结束'] ] as const;
@@ -77,6 +79,7 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
 }) {
   const [params, setParams] = useSearchParams();
   const [wide, setWide] = useState(false);
+  const [resource, setResource] = useState<ExecutionResource | null>(null);
   const { snapshot, error, refresh } = feed;
   const data = snapshot ?? EMPTY;
   const requestedId = params.get('focus');
@@ -112,7 +115,7 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
     <div className="cluster-layout" data-wide={wide || undefined}><div className="cluster-primary">
       {focused && <div className="cluster-focus-strip"><Focus size={14} /><span>聚焦</span><strong>{focused.goal}</strong><button type="button" onClick={() => focus(null)} aria-label="显示全部任务"><X size={14} /></button></div>}
       {requestedId && snapshot && !focused && <div className="cluster-focus-strip" role="status"><span>该记录已移出近期队列，正在显示整个集群。</span><button type="button" onClick={() => focus(null)} aria-label="关闭提示"><X size={14} /></button></div>}
-      <ClusterTopology view={current} scope={channel ? '本频道任务' : examples ? '演示任务' : '所有频道'} connected={Boolean(snapshot && !error)} focused={focused} focus={focus} wide={wide} toggleWidth={() => setWide(!wide)} />
+      <ClusterTopology view={current} scope={channel ? '本频道任务' : examples ? '演示任务' : '所有频道'} connected={Boolean(snapshot && !error)} focused={focused} focus={focus} wide={wide} toggleWidth={() => setWide(!wide)} onResource={setResource} />
       {current.workers.length > 0 && <section className="panel cluster-deliveries" aria-label="活跃票据">
         <header className="panel-header"><div className="panel-heading"><Bot size={17} /><h2>执行中的票据</h2></div><span className="panel-meta">{current.workers.length} 个实例</span></header>
         <ul>{current.workers.map((worker) => <li key={`${worker.taskId}:${worker.id}`}><button type="button" onClick={() => focus(worker.taskId)}
@@ -139,5 +142,6 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
         {!conversationId && snapshot && <ChannelActivityList entries={data.activity ?? []} channel={channel} />}</div>}
       {!snapshot && !error && <p className="chat-status" role="status"><LoaderCircle size={14} className="spin" />读取集群状态</p>}
     </aside></div>
+    {resource && <ResourceDialog resource={resource} channel={channel} settings={settings} close={() => setResource(null)} />}
   </div>;
 }

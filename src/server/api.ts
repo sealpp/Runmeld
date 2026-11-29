@@ -23,6 +23,9 @@ import { Conversations, finalAttempt } from './conversations.ts';
 import { demoTask, runScenarioFixture } from './demos.ts';
 import { resolveModel, runtimeEndpoint } from './settings.ts';
 import type { ProviderConfig, SettingsStore } from './settings.ts';
+import { MANAGED_RESOURCE_KINDS } from '../shared/resources.ts';
+import type { ManagedResourceKind } from '../shared/resources.ts';
+import type { ResourceStore } from './resources.ts';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const modelRole = z.enum(MODEL_ROLES);
@@ -40,7 +43,7 @@ const chatInput = z.strictObject({
   attachments: z.array(AttachmentRefSchema).max(12).optional(),
 });
 
-export function createDashboardApi(store: SqliteStore, settings: SettingsStore, files: ProjectFiles) {
+export function createDashboardApi(store: SqliteStore, settings: SettingsStore, files: ProjectFiles, resources: ResourceStore) {
   const api = new Hono();
   const channels = new ChannelRegistry(files, store);
   const assembler = new ExecutionAssembler((task, ticket, base) => {
@@ -134,6 +137,22 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
     const channel = channels.require(context.req.param('id'));
     const tasks = store.channelTasks(channel.id);
     return context.json({ channel, activeTasks: tasks.filter(({ status }) => !isTerminalTask(status)), recentTasks: tasks.slice(-20).reverse() });
+  });
+  api.get('/resources', (context) => context.json(resources.read()));
+  api.post('/resources/:kind', bodyLimit({ maxSize: 32_768 }), async (context) => {
+    const kind = MANAGED_RESOURCE_KINDS.find((entry) => entry === context.req.param('kind')) as ManagedResourceKind | undefined;
+    if (!kind) return context.notFound();
+    return context.json(resources.add(kind, await context.req.json().catch(() => null)), 201);
+  });
+  api.delete('/resources/:kind/:id', (context) => {
+    const kind = MANAGED_RESOURCE_KINDS.find((entry) => entry === context.req.param('kind')) as ManagedResourceKind | undefined;
+    if (!kind) return context.notFound();
+    resources.remove(kind, context.req.param('id'));
+    return context.body(null, 204);
+  });
+  api.get('/channels/:id/resources', (context) => {
+    const channel = channels.require(context.req.param('id'));
+    return context.json({ channel, resources: files.projectResources(files.bindProject(channel.project.id)) });
   });
   api.post('/uploads', bodyLimit({ maxSize: 100 * 1024 * 1024 + 16_384 }), async (context) => {
     const form = await context.req.raw.formData().catch(() => null);

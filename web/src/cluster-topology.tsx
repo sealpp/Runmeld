@@ -2,6 +2,7 @@ import { Bot, CircleAlert, CirclePause, CornerUpLeft, Database, Focus, Layers, L
 import { useEffect, useId, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { ClusterItem } from '../../src/shared/cluster.ts';
+import type { ExecutionResource } from '../../src/core/resources.ts';
 import { WIDE_LAYOUT, assemblyResourcePath, dispatchPath, reportPath, resourcePath } from './architecture-layout.ts';
 import type { Box, Module } from './architecture-layout.ts';
 import type { clusterView } from './cluster-model.ts';
@@ -36,9 +37,9 @@ function workerIcon(status: 'ASSIGNED' | 'RUNNING') {
   return status === 'RUNNING' ? LoaderCircle : CirclePause;
 }
 
-export function ClusterTopology({ view, focused, focus, connected, wide, toggleWidth, scope }: {
+export function ClusterTopology({ view, focused, focus, connected, wide, toggleWidth, scope, onResource }: {
   view: ReturnType<typeof clusterView>; focused?: ClusterItem; focus: (id: string | null) => void; connected: boolean;
-  wide: boolean; toggleWidth: () => void; scope: string;
+  wide: boolean; toggleWidth: () => void; scope: string; onResource: (resource: ExecutionResource) => void;
 }) {
   const marker = useId();
   const count = view.workers.length;
@@ -91,9 +92,9 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
           </div></Tile>;
         })}
         <Tile box={layout.resourceArea}><div className="cluster-resources"><strong><Database size={19} />资源与存储</strong>
-          <div className="cluster-resource-grid">{Object.entries(RESOURCES).map(([key, { icon: Icon, label }]) => <span key={key}
-            title={label} data-live={[...resources].some((resource) => resource === key) || undefined}>
-            <Icon size={16} />{label}</span>)}</div>
+          <div className="cluster-resource-grid">{Object.entries(RESOURCES).map(([key, { icon: Icon, label }]) => <button type="button" className="cluster-resource-item" key={key}
+            title={label} data-live={[...resources].some((resource) => resource === key) || undefined} onClick={() => onResource(key as ExecutionResource)}>
+            <Icon size={16} />{label}</button>)}</div>
         </div></Tile>
         <Tile box={poolBox}><div className="cluster-pool" data-live={connected && count > 0 || undefined}>
           <button type="button" className="cluster-pool-trigger" aria-expanded={poolOpen} aria-controls="cluster-worker-popover"

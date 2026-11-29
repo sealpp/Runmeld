@@ -187,6 +187,39 @@ describe('project channels', () => {
   });
 });
 
+describe('resource registry', () => {
+  it('separates project context from shared memory registrations and persists manual entries', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    mkdirSync(join(data, 'projects', 'resource-room', '.agents', 'experience'), { recursive: true });
+    mkdirSync(join(data, 'projects', 'resource-room', '.agents', 'skills', 'review'), { recursive: true });
+    writeFileSync(join(data, 'projects', 'resource-room', 'AGENTS.md'), '# Project instructions');
+    writeFileSync(join(data, 'projects', 'resource-room', '.agents', 'experience', 'lesson.md'), '# Project lesson');
+    writeFileSync(join(data, 'projects', 'resource-room', '.agents', 'skills', 'review', 'SKILL.md'), '# Review skill');
+    const channels = await api<{ channels: { id: string; project: { id: string } }[] }>('/channels');
+    const channel = channels.channels.find(({ project }) => project.id === 'resource-room')!;
+    const project = await api<{ resources: { path: string; kind: string; scope: string }[] }>(`/channels/${channel.id}/resources`);
+    expect(project.resources).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: 'AGENTS.md', kind: 'instruction', scope: 'project' }),
+      expect.objectContaining({ path: '.agents/experience/lesson.md', kind: 'memory', scope: 'project' }),
+      expect.objectContaining({ path: '.agents/skills/review/SKILL.md', kind: 'skill', scope: 'project' }),
+    ]));
+    const before = await api<{ entries: { memory: unknown[] } }>('/resources');
+    expect(before.entries.memory).toHaveLength(0);
+    const created = await api<{ id: string; kind: string; locator: string }>('/resources/memory', {
+      name: '全局审查原则', description: '跨项目复用的检查原则', locator: 'data/memory/review.md', enabled: true,
+    });
+    expect(created).toMatchObject({ kind: 'memory', locator: 'data/memory/review.md' });
+    expect(readFileSync(join(data, 'memory', 'review.md'), 'utf8')).toContain('# 全局审查原则');
+    await dashboard.close();
+    dashboard = openLocalDashboard(data);
+    const after = await api<{ entries: { memory: { id: string }[] } }>('/resources');
+    expect(after.entries.memory).toMatchObject([{ id: created.id }]);
+    const removed = await dashboard.app.request(`http://127.0.0.1/api/resources/memory/${created.id}`, { method: 'DELETE' });
+    expect(removed.status).toBe(204);
+    expect((await api<{ entries: { memory: unknown[] } }>('/resources')).entries.memory).toHaveLength(0);
+  });
+});
+
 describe('upstream settings', () => {
   it('loads the catalog with a draft key or the saved key for the same upstream and URL', async () => {
     const { baseUrl, apiKey, codexBaseUrl } = gateway.config;
