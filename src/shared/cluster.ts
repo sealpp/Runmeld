@@ -1,4 +1,4 @@
-import type { EventRecord, TaskStatus } from '../core/types.ts';
+import type { EventRecord, TaskStatus, TicketStatus } from '../core/types.ts';
 import type { ExecutionResource } from '../core/resources.ts';
 import type { ChatTurn } from './dashboard.ts';
 
@@ -33,6 +33,15 @@ export interface ClusterExecutor {
   status: 'ASSIGNED' | 'RUNNING';
 }
 
+export interface ClusterTicket {
+  id: string;
+  objective: string;
+  status: TicketStatus;
+  reason: string | null;
+  feedback: string | null;
+  attemptStatus: string | null;
+}
+
 export interface ClusterTask extends WorkSummary {
   kind: 'task';
   status: TaskStatus;
@@ -40,6 +49,8 @@ export interface ClusterTask extends WorkSummary {
   simulated: boolean;
   runnerActive: boolean;
   tickets: { total: number; completed: number; ready: number; verifying: number };
+  ticketDetails: ClusterTicket[];
+  feedback: string | null;
   executors: ClusterExecutor[];
 }
 

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { isTerminalTask } from '../core/state-machine.ts';
-import type { TaskStatus, TicketStatus } from '../core/types.ts';
+import type { TaskState, TaskStatus, TicketStatus } from '../core/types.ts';
 import { CLUSTER_HISTORY_LIMIT } from '../shared/cluster.ts';
 import type { ChannelActivity, ClusterEvent, ClusterExecutor, ClusterRequest, ClusterScope, ClusterSnapshot, ClusterTask } from '../shared/cluster.ts';
 import { DEMO_TASK, TASK_CHANNEL, turnChannel } from './scope.ts';
@@ -15,7 +15,7 @@ const taskIndex = (predicate: string) => `
       SELECT id FROM scoped WHERE status IN ('COMPLETED','FAILED','CANCELLED') ORDER BY updatedAt DESC, id LIMIT ?
     )
   )
-  SELECT tasks.id, json_extract(snapshot, '$.task.goal') AS goal, json_extract(snapshot, '$.task.status') AS status,
+  SELECT tasks.id, snapshot AS rawSnapshot, json_extract(snapshot, '$.task.goal') AS goal, json_extract(snapshot, '$.task.status') AS status,
     json_extract(snapshot, '$.task.statusReason') AS reason, json_extract(snapshot, '$.task.updatedAt') AS updatedAt,
     json_extract(snapshot, '$.task.project.id') AS projectId, ${TASK_CHANNEL} AS channelId, lease_until AS leaseUntil,
     (SELECT json_group_array(json_extract(value, '$.status')) FROM json_each(snapshot, '$.tickets')) AS ticketStates,
@@ -27,16 +27,32 @@ const taskIndex = (predicate: string) => `
   FROM visible JOIN tasks USING(id)`;
 
 type TaskRow = Pick<ClusterTask, 'id' | 'goal' | 'reason' | 'updatedAt' | 'projectId' | 'channelId'> & {
-  status: TaskStatus; leaseUntil: number | null; ticketStates: string; workers: string;
+  rawSnapshot: string; status: TaskStatus; leaseUntil: number | null; ticketStates: string; workers: string;
 };
 
+function clip(value: unknown, limit = 260): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const text = value.replace(/\s+/g, ' ').trim();
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+}
+
 function summarizeTask(row: TaskRow, now: number, simulated: boolean): ClusterTask {
-  const { leaseUntil, ticketStates, workers, ...task } = row;
+  const { leaseUntil, ticketStates, workers, rawSnapshot: _rawSnapshot, ...task } = row;
   const states: TicketStatus[] = JSON.parse(ticketStates);
+  const state = JSON.parse(row.rawSnapshot) as TaskState;
+  const ticketDetails = state.tickets.map((ticket) => {
+    const attempt = state.attempts.findLast(({ ticketId }) => ticketId === ticket.id);
+    return {
+      id: ticket.id, objective: ticket.spec.objective, status: ticket.status, reason: ticket.statusReason,
+      feedback: clip(attempt?.result?.summary ?? attempt?.result?.output), attemptStatus: attempt?.status ?? null,
+    };
+  });
+  const feedbackAttempt = state.attempts.findLast(({ result }) => result?.summary || result?.output);
   const runnerActive = !isTerminalTask(task.status) && (leaseUntil ?? 0) > now;
   return { ...task, kind: 'task', simulated, runnerActive,
     tickets: { total: states.length, completed: states.filter((state) => state === 'COMPLETED').length,
       ready: states.filter((state) => state === 'READY').length, verifying: states.filter((state) => state === 'VERIFYING').length },
+    ticketDetails, feedback: clip(feedbackAttempt?.result?.summary ?? feedbackAttempt?.result?.output),
     executors: runnerActive ? JSON.parse(workers) as ClusterExecutor[] : [],
   };
 }

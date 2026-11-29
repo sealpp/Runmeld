@@ -37,6 +37,8 @@ export function clusterView(snapshot: ClusterSnapshot, focusId?: string | null) 
   const active = tasks.filter((task) => workState(task).group === 'active');
   const planning = items.filter((item) => item.status === 'PLANNING').length;
   const workers = active.flatMap((task) => task.executors.map((worker) => ({ ...worker, taskId: task.id, goal: task.goal, simulated: task.simulated })));
+  const contextTasks = tasks.filter((task) => workState(task).group !== 'ended')
+    .sort((left, right) => Number(right.runnerActive) - Number(left.runnerActive) || right.updatedAt.localeCompare(left.updatedAt));
   const ids = new Set(tasks.map(({ id }) => id));
   const events = snapshot.events.filter((event) => ids.has(event.taskId));
   const recent = events.filter((event) => Date.parse(snapshot.observedAt) - Date.parse(event.createdAt) <= 2500);
@@ -58,7 +60,7 @@ export function clusterView(snapshot: ClusterSnapshot, focusId?: string | null) 
     if (access === 'write') add('executor:resources');
   }
   return {
-    planning, running: active.length, workers, attention: items.filter((item) => workState(item).group === 'attention').length,
+    planning, running: active.length, workers, tasks: contextTasks, attention: items.filter((item) => workState(item).group === 'attention').length,
     ready: active.reduce((total, task) => total + task.tickets.ready, 0), verifying: active.reduce((total, task) => total + task.tickets.verifying, 0),
     completed: tasks.filter(({ status }) => status === 'COMPLETED').length, taskCount: tasks.length,
     routes, recent, lastEvent: events[0], observedAt: snapshot.observedAt,

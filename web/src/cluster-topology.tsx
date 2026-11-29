@@ -1,7 +1,7 @@
-import { Bot, CircleAlert, CirclePause, CornerUpLeft, Database, Focus, Layers, LoaderCircle, Maximize2, Minimize2, Radio, Workflow, X } from 'lucide-react';
+import { Bot, CheckCircle2, ChevronRight, CircleAlert, CircleDashed, CirclePause, CornerUpLeft, Database, Focus, Layers, LoaderCircle, Maximize2, Minimize2, Radio, Workflow, X } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { ClusterItem } from '../../src/shared/cluster.ts';
+import type { ClusterItem, ClusterTask } from '../../src/shared/cluster.ts';
 import type { ExecutionResource } from '../../src/core/resources.ts';
 import { WIDE_LAYOUT, assemblyResourcePath, dispatchPath, reportPath, resourcePath } from './architecture-layout.ts';
 import type { Box, Module } from './architecture-layout.ts';
@@ -10,6 +10,7 @@ import { taskColor } from './cluster-model.ts';
 import { MODULES, RESOURCES } from './flow-symbols.ts';
 import { FLOW_STAGES } from './replay.ts';
 import { EVENTS, clock } from './labels.ts';
+import { statusView } from './labels.ts';
 
 const layout = WIDE_LAYOUT;
 const edges = [
@@ -37,6 +38,29 @@ function workerIcon(status: 'ASSIGNED' | 'RUNNING') {
   return status === 'RUNNING' ? LoaderCircle : CirclePause;
 }
 
+function TaskContextPopover({ tasks, focus, close }: { tasks: ClusterTask[]; focus: (id: string) => void; close: () => void }) {
+  return <div id="cluster-task-context-popover" className="cluster-popover cluster-context-popover" role="dialog" aria-label="任务上下文详情">
+    <header><div><span className="cluster-popover-kicker">TASK CONTEXT</span><h3>任务上下文</h3></div><button type="button" className="icon-control" aria-label="关闭任务上下文" onClick={close}><X size={16} /></button></header>
+    {tasks.length ? <ul>{tasks.slice(0, 3).map((task) => {
+      const state = statusView(task.status, task.reason);
+      const StateIcon = state.icon;
+      return <li key={task.id} className="task-context-entry">
+        <button type="button" className="task-context-heading" onClick={() => { focus(task.id); close(); }} title={task.goal}>
+          <span className={`task-context-state tone-${state.tone}`}><StateIcon size={15} className={task.runnerActive ? 'spin' : undefined} /></span>
+          <span><strong>{task.goal}</strong><small>{task.tickets.completed}/{task.tickets.total} 张 Ticket · #{task.id.slice(-6)}</small></span><ChevronRight size={14} />
+        </button>
+        <div className="task-context-tickets">{task.ticketDetails.slice(0, 4).map((ticket) => {
+          const ticketState = statusView(ticket.status, ticket.reason);
+          const TicketIcon = ticketState.icon;
+          return <div key={ticket.id} className="task-context-ticket"><TicketIcon size={13} className={`tone-${ticketState.tone}`} /><span><strong>{ticket.objective}</strong>{ticket.feedback && <small>{ticket.feedback}</small>}</span><code>{ticket.id}</code></div>;
+        })}{task.ticketDetails.length > 4 && <small className="task-context-more">还有 {task.ticketDetails.length - 4} 张 Ticket</small>}</div>
+        {task.feedback && <p className="task-context-feedback"><CheckCircle2 size={13} />{task.feedback}</p>}
+      </li>;
+    })}</ul> : <div className="cluster-popover-empty"><CircleDashed size={18} /><span>当前没有活跃任务</span></div>}
+    {tasks.length > 3 && <footer><span>当前显示 3 项</span><small>还有 {tasks.length - 3} 项任务，可从任务队列查看</small></footer>}
+  </div>;
+}
+
 export function ClusterTopology({ view, focused, focus, connected, wide, toggleWidth, scope, onResource }: {
   view: ReturnType<typeof clusterView>; focused?: ClusterItem; focus: (id: string | null) => void; connected: boolean;
   wide: boolean; toggleWidth: () => void; scope: string; onResource: (resource: ExecutionResource) => void;
@@ -52,12 +76,13 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
   const resources = new Set(connected ? view.recent.map((event) => event.resource) : []);
   const poolBox = layout.execution;
   const [poolOpen, setPoolOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   useEffect(() => {
-    if (!poolOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setPoolOpen(false); };
+    if (!poolOpen && !contextOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setPoolOpen(false); setContextOpen(false); } };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [poolOpen]);
+  }, [poolOpen, contextOpen]);
   return <section className="panel cluster-topology" aria-label="共享架构">
     <header className="panel-header"><div className="panel-heading"><Workflow size={17} /><h2>共享架构</h2></div>
       <div className="cluster-map-actions">{focused ? <button className="scope-reset" type="button" onClick={() => focus(null)}><CornerUpLeft size={13} />返回全部任务</button>
@@ -85,11 +110,15 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
         {(Object.keys(MODULES) as Module[]).map((key) => {
           const { icon: Icon, kind } = MODULES[key];
           const lit = connected && (key === 'planner' && view.planning > 0 || [...activeEdges.keys()].some((edge) => edge.endsWith(`:${key}`)));
-          return <Tile key={key} box={layout.modules[key]}><div className="cluster-node" data-kind={kind} data-live={lit || undefined}>
+          return <Tile key={key} box={layout.modules[key]}>{key === 'context' ? <button type="button" className="cluster-node cluster-context-trigger" data-kind={kind} data-live={lit || undefined}
+            aria-expanded={contextOpen} aria-controls="cluster-task-context-popover" onClick={() => { setContextOpen((open) => !open); setPoolOpen(false); }}>
+            <span className="cluster-node-name"><Icon size={20} />{FLOW_STAGES[key]}</span>
+            <span className="cluster-context-count">{view.tasks.length} <small>项任务</small></span>
+            <span className="cluster-context-meta">{view.ready} 张 Ticket 就绪</span>
+          </button> : <div className="cluster-node" data-kind={kind} data-live={lit || undefined}>
             <div className="cluster-node-name"><Icon size={20} />{FLOW_STAGES[key]}</div>
             <p title={descriptions[key]}>{descriptions[key]}</p>
-            {key === 'context' && <small>{focused ? '已聚焦' : '独立任务与票据'} · {view.ready} 张就绪</small>}
-          </div></Tile>;
+          </div>}</Tile>;
         })}
         <Tile box={layout.resourceArea}><div className="cluster-resources"><strong><Database size={19} />资源与存储</strong>
           <div className="cluster-resource-grid">{Object.entries(RESOURCES).map(([key, { icon: Icon, label }]) => <button type="button" className="cluster-resource-item" key={key}
@@ -115,6 +144,7 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
         </li>; })}</ul> : <div className="cluster-popover-empty"><CircleAlert size={18} /><span>当前没有活跃执行器</span></div>}
         <footer><span><LoaderCircle size={13} className="spin" />实时状态</span><small>每次状态更新都会重新计算</small></footer>
       </div>}
+      {contextOpen && <TaskContextPopover tasks={view.tasks} focus={focus} close={() => setContextOpen(false)} />}
       </div>
     </div>
     <footer className="cluster-map-footer"><span><Radio size={14} />最近流转</span>{view.lastEvent
