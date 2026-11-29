@@ -99,7 +99,7 @@
 .flow-context-ticket { padding: 8px; border-top: 1px solid #e2eae5; font-size: 13px; }
 .flow-context-ticket > span { overflow-wrap: anywhere; }
 .flow-context-ticket[aria-current="step"] { background: #edf4f8; }
-.ticket-delivery-mark { display: inline-flex; margin-left: auto; color: #49695b; }
+.ticket-result-mark { display: inline-flex; margin-left: auto; color: #49695b; }
 .flow-area { padding: 11px 15px; pointer-events: none; }
 .flow-symbol.flow-execution-area { --symbol-fill: #edf4f4; --symbol-border: #b6caca; border-style: dashed; }
 .flow-area-heading { display: flex; align-items: center; gap: 6px; color: #2e5143; font-size: 14px; }

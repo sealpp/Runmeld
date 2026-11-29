@@ -10,7 +10,7 @@ export function StatusIcon({ status, reason }: { status: RunStatus; reason?: str
 }
 
 const TICKET_KEY: ReadonlyArray<{ status: TicketStatus; reason?: string }> = [
-  { status: 'CREATED' }, { status: 'READY' }, { status: 'RUNNING' }, { status: 'VERIFYING' }, { status: 'COMPLETED' },
+  { status: 'CREATED' }, { status: 'READY' }, { status: 'RUNNING' }, { status: 'VERIFYING' }, { status: 'WAITING_INPUT' }, { status: 'WAITING_REVIEW' }, { status: 'PAUSED' }, { status: 'COMPLETED' },
   { status: 'BLOCKED', reason: 'dependencies_pending' }, { status: 'READY', reason: 'retry_requested' },
   { status: 'BLOCKED' }, { status: 'FAILED' }, { status: 'CANCELLED' },
 ];

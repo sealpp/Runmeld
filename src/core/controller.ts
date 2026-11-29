@@ -10,7 +10,8 @@ import { createTaskState, stopReason, transitionTask, transitionTicket } from '.
 import type { StopReason } from './task.ts';
 import { AttemptResultSchema, DecisionProposalSchema, type RouteDecision } from './types.ts';
 import type {
-  AttemptRecord, AttemptResult, Candidate, DecisionProposal, ExecutionEffect, TaskRecord, TaskSnapshot, TaskState, TicketRecord,
+  AttemptRecord, AttemptResult, Candidate, DecisionProposal, ExecutionEffect, HumanAssignment, TaskRecord,
+  TaskSnapshot, TaskState, TicketRecord,
 } from './types.ts';
 
 interface ControllerOptions {
@@ -51,11 +52,14 @@ type Step =
   | { kind: 'done' }
   | { kind: 'wait' }
   | { kind: 'cancel'; attemptIds: string[]; reason: StopReason }
+  | { kind: 'pause'; attemptIds: string[] }
   | { kind: 'decide'; task: TaskRecord; candidates: Candidate[] }
   | { kind: 'execute'; spec: ExecutionSpec; leaseToken: string }
   | { kind: 'verify'; ticket: TicketRecord; attempt: AttemptRecord; result: AttemptResult };
 
 class StopRequested extends Error {}
+
+type HumanReviewDecision = 'approve' | 'retry' | 'cancel';
 
 function activeExecutions(state: TaskState): ActiveExecution[] {
   return state.effects.flatMap((effect) => {
@@ -65,6 +69,10 @@ function activeExecutions(state: TaskState): ActiveExecution[] {
     if (!attempt || !ticket) throw new RunmeldError(`execution "${effect.attemptId}" is missing its attempt or ticket`);
     return [{ effect, attempt, ticket }];
   });
+}
+
+function assignmentStatusOpen(state: TaskState, id: string): boolean {
+  return state.humanAssignments.find(({ id: assignmentId }) => assignmentId === id)?.status === 'PENDING';
 }
 
 function waitFor<Result>(signal: AbortSignal, operation: () => Promise<Result>): Promise<Result> {
@@ -149,6 +157,67 @@ export class Controller {
     return this.#store.inspect(taskId);
   }
 
+  pause(taskId: string): TaskSnapshot {
+    const now = this.#now();
+    this.#store.write(taskId, now, null, (write) => {
+      const { state } = write;
+      if (isTerminalTask(state.task.status) || state.task.status === 'PAUSED' || state.pauseRequested) return;
+      state.pauseRequested = true;
+      if (state.task.status !== 'PAUSE_REQUESTED') transitionTask(state, 'PAUSE_REQUESTED', 'user_requested');
+      this.#event(write, { type: 'PAUSE_REQUESTED', payload: { reason: 'user_requested' } });
+      if (!activeExecutions(state).some(({ effect, attempt }) => effect.status === 'DISPATCHED' && write.activeRunner === attempt.leaseOwner)) {
+        this.#pause(write, now, new Set());
+      }
+    });
+    return this.#store.inspect(taskId);
+  }
+
+  resume(taskId: string): TaskSnapshot {
+    const now = this.#now();
+    this.#store.write(taskId, now, null, (write) => {
+      const { state } = write;
+      if (state.task.status !== 'PAUSED') return;
+      for (const ticket of state.tickets) {
+        if (ticket.status !== 'PAUSED') continue;
+        if (ticket.statusReason === 'pause_unconfirmed') {
+          transitionTicket(ticket, 'BLOCKED', now, 'execution_unconfirmed');
+          continue;
+        }
+        const ready = ticket.spec.dependencies.every((dependency) => state.tickets.find(({ id }) => id === dependency)?.status === 'COMPLETED');
+        transitionTicket(ticket, ready ? 'READY' : 'BLOCKED', now, ready ? null : 'dependencies_pending');
+      }
+      state.pauseCheckpoint = null;
+      state.pauseRequested = false;
+      transitionTask(state, 'PENDING', 'resume_requested');
+      this.#event(write, { type: 'TASK_RESUMED', payload: { reason: 'user_requested' } });
+    });
+    return this.#store.inspect(taskId);
+  }
+
+  review(taskId: string, assignmentId: string, decision: HumanReviewDecision, response?: string): TaskSnapshot {
+    const now = this.#now();
+    this.#store.write(taskId, now, null, (write) => {
+      const assignment = write.state.humanAssignments.find(({ id }) => id === assignmentId && assignmentStatusOpen(write.state, id));
+      if (!assignment) throw new RunmeldError(`human assignment "${assignmentId}" is not pending`);
+      const ticket = write.state.tickets.find(({ id }) => id === assignment.ticketId);
+      if (!ticket) throw new RunmeldError(`ticket "${assignment.ticketId}" does not exist`);
+      assignment.status = decision === 'approve' ? 'ANSWERED' : decision === 'retry' ? 'ANSWERED' : 'DECLINED';
+      assignment.answeredAt = new Date(now).toISOString();
+      assignment.response = response ?? decision;
+      if (decision === 'approve') transitionTicket(ticket, 'COMPLETED', now, null);
+      if (decision === 'retry') transitionTicket(ticket, 'READY', now, 'human_retry_requested');
+      if (decision === 'cancel') {
+        transitionTicket(ticket, 'CANCELLED', now, 'cancel_requested');
+        write.state.cancelRequested = false;
+        transitionTask(write.state, 'CANCELLED', 'cancel_requested');
+        this.#event(write, { type: 'TASK_CANCELLED', payload: { reason: 'cancel_requested' } });
+      }
+      this.#event(write, { type: 'HUMAN_REVIEW_RESOLVED', ticketId: ticket.id, payload: { assignmentId, decision } });
+      if (decision !== 'cancel' && write.state.task.status === 'WAITING_REVIEW') transitionTask(write.state, 'RUNNING', 'human_review_resolved');
+    });
+    return this.#store.inspect(taskId);
+  }
+
   async run(taskId: string): Promise<TaskSnapshot> {
     const owner = this.#ids.next('runner');
     this.#store.acquire(taskId, owner, this.#now(), this.#leaseMs);
@@ -194,6 +263,18 @@ export class Controller {
             this.#store.write(taskId, now, owner, (write) => {
               const reason = stopReason(write.state, now);
               if (reason) this.#stop(write, reason, now, confirmed);
+            });
+            break;
+          }
+          case 'pause': {
+            control.abort(new StopRequested('pause_requested'));
+            const confirmed = new Set<string>();
+            await Promise.all(step.attemptIds.map(async (id) => {
+              if (await this.#cancelAttempt(id)) confirmed.add(id);
+            }));
+            const now = this.#now();
+            this.#store.write(taskId, now, owner, (write) => {
+              if (write.state.pauseRequested) this.#pause(write, now, confirmed);
             });
             break;
           }
@@ -266,8 +347,15 @@ export class Controller {
     return this.#store.write(taskId, now, owner, (write) => {
       const { state } = write;
       if (isTerminalTask(state.task.status)) return { kind: 'done' };
+      if (state.task.status === 'PAUSED') return { kind: 'done' };
 
       const active = activeExecutions(state);
+      if (state.pauseRequested) {
+        const owned = active.filter(({ effect, attempt }) => effect.status === 'DISPATCHED' && attempt.leaseOwner === owner);
+        if (owned.length) return { kind: 'pause', attemptIds: owned.map(({ attempt }) => attempt.id) };
+        this.#pause(write, now, new Set());
+        return { kind: 'done' };
+      }
       const reason = stopReason(state, now);
       if (reason) {
         const owned = active.filter(({ effect, attempt }) => effect.status === 'DISPATCHED' && attempt.leaseOwner === owner);
@@ -283,6 +371,13 @@ export class Controller {
       const pending = active.find(({ effect }) => effect.status === 'PENDING');
       if (pending) return this.#dispatch(write, pending, owner, now);
       if (workers.size > active.length) return { kind: 'wait' };
+
+      const waiting = state.tickets.find(({ status }) => status === 'WAITING_INPUT' || status === 'WAITING_REVIEW');
+      if (waiting) {
+        const status = waiting.status === 'WAITING_INPUT' ? 'WAITING_INPUT' : 'WAITING_REVIEW';
+        if (state.task.status !== status) transitionTask(state, status, waiting.statusReason);
+        return { kind: 'done' };
+      }
 
       const verifying = state.tickets.find(({ status }) => status === 'VERIFYING');
       if (verifying) {
@@ -509,22 +604,51 @@ export class Controller {
         ticketId: ticket.id, attemptId: step.attempt.id, payload: { reasons: verification.reasons },
       };
       if (verification.outcome === 'passed') {
-        transitionTicket(ticket, 'COMPLETED', now);
         this.#event(write, { type: 'VERIFICATION_PASSED', ...fields });
+        if (ticket.spec.interventionPolicy === 'human_required') {
+          this.#requestHumanAssignment(write, ticket, 'review', '请审核当前 Ticket 的验收结果，选择通过、重试或取消。', 'verifier', now, fields);
+        } else {
+          transitionTicket(ticket, 'COMPLETED', now);
+        }
       } else if (verification.outcome === 'failed') {
         this.#event(write, { type: 'VERIFICATION_FAILED', ...fields });
         if (step.attempt.attemptNo < ticket.spec.maxAttempts) {
           transitionTicket(ticket, 'READY', now, 'retry_requested');
           this.#event(write, { type: 'RETRY_REQUESTED', ...fields });
+        } else if (ticket.spec.interventionPolicy === 'human_on_failure') {
+          this.#requestHumanAssignment(write, ticket, 'review', '当前 Ticket 的自动验收失败，请决定是否重试、修改或取消。', 'verifier', now, fields);
         } else {
           transitionTicket(ticket, 'FAILED', now, 'ticket_attempt_budget_exhausted');
           this.#event(write, { type: 'TICKET_FAILED', ...fields });
         }
       } else {
-        transitionTicket(ticket, 'BLOCKED', now, 'verification_unknown');
         this.#event(write, { type: 'VERIFICATION_UNKNOWN', ...fields });
+        if (ticket.spec.interventionPolicy === 'human_on_uncertainty' || ticket.spec.interventionPolicy === 'human_required') {
+          this.#requestHumanAssignment(write, ticket, 'review', '自动验收无法确认结果，请补充判断或选择后续动作。', 'verifier', now, fields);
+        } else {
+          transitionTicket(ticket, 'BLOCKED', now, 'verification_unknown');
+        }
       }
     });
+  }
+
+  #requestHumanAssignment(
+    write: TaskWrite,
+    ticket: TicketRecord,
+    kind: HumanAssignment['kind'],
+    question: string,
+    requestedBy: HumanAssignment['requestedBy'],
+    now: number,
+    fields: { ticketId: string; attemptId: string; payload: { reasons: string[] } },
+  ): void {
+    const assignment: HumanAssignment = {
+      id: this.#ids.next('human-assignment'), taskId: ticket.taskId, ticketId: ticket.id, kind,
+      status: 'PENDING', question, requestedBy, createdAt: new Date(now).toISOString(), answeredAt: null, response: null,
+    };
+    write.state.humanAssignments.push(assignment);
+    transitionTicket(ticket, kind === 'review' ? 'WAITING_REVIEW' : 'WAITING_INPUT', now, 'human_intervention_required');
+    transitionTask(write.state, kind === 'review' ? 'WAITING_REVIEW' : 'WAITING_INPUT', 'human_intervention_required');
+    this.#event(write, { type: 'HUMAN_REVIEW_REQUESTED', ...fields, payload: { ...fields.payload, assignmentId: assignment.id, requestedBy } });
   }
 
   async #cancelAttempt(attemptId: string): Promise<boolean> {
@@ -560,6 +684,48 @@ export class Controller {
     }
     state.cancelRequested = false;
     this.#finish(write, reason === 'cancel_requested' ? 'CANCELLED' : 'FAILED', reason);
+  }
+
+  #pause(write: TaskWrite, now: number, confirmedIds: ReadonlySet<string>): void {
+    const { state } = write;
+    const active = activeExecutions(state);
+    const attemptIds: string[] = [];
+    const ticketIds: string[] = [];
+    const pendingEffects: string[] = [];
+    const uncertainTickets = new Set<string>();
+    for (const { attempt, ticket, effect } of active) {
+      attemptIds.push(attempt.id);
+      ticketIds.push(ticket.id);
+      if (effect.status === 'DISPATCHED') {
+        const confirmed = confirmedIds.has(attempt.id);
+        attempt.status = confirmed ? 'PAUSED' : 'INTERRUPTED';
+        attempt.endedAt = new Date(now).toISOString();
+        attempt.errorCode = confirmed ? 'paused_by_user' : 'pause_unconfirmed';
+        effect.status = confirmed ? 'SETTLED' : 'UNKNOWN';
+        if (!confirmed) uncertainTickets.add(ticket.id);
+        this.#event(write, {
+          type: confirmed ? 'PAUSE_PROPAGATED' : 'PAUSE_PROPAGATION_FAILED',
+          ticketId: ticket.id, attemptId: attempt.id, payload: { reason: 'user_requested' },
+        });
+      } else if (effect.status === 'PENDING') {
+        pendingEffects.push(effect.attemptId);
+        effect.status = 'SETTLED';
+      }
+    }
+    for (const ticket of state.tickets) {
+      if (ticket.status === 'COMPLETED' || ticket.status === 'FAILED' || ticket.status === 'CANCELLED' || ticket.status === 'PAUSED') continue;
+      transitionTicket(ticket, 'PAUSED', now, uncertainTickets.has(ticket.id) ? 'pause_unconfirmed' : 'paused_by_user');
+      if (!ticketIds.includes(ticket.id)) ticketIds.push(ticket.id);
+    }
+    state.pauseRequested = false;
+    state.pauseCheckpoint = {
+      createdAt: new Date(now).toISOString(), reason: 'user_requested', attemptIds, ticketIds,
+      workspaceRevisions: Object.fromEntries(state.attempts.filter(({ id }) => attemptIds.includes(id)).map(({ id, assembly }) => [id, assembly?.workspace?.revision ?? 'unknown'])),
+      pendingEffects,
+    };
+    this.#event(write, { type: 'CHECKPOINT_CREATED', payload: { reason: 'user_requested', attemptIds, ticketIds } });
+    transitionTask(state, 'PAUSED', 'paused_by_user');
+    this.#event(write, { type: 'TASK_PAUSED', payload: { reason: 'user_requested' } });
   }
 
   #interrupt(write: TaskWrite, { attempt, ticket, effect }: ActiveExecution, detail: string, now: number): void {

@@ -1,4 +1,4 @@
-import { Ban, Check, CircleAlert, CircleDashed, CirclePause, CirclePlay, Clock3, Hourglass, LoaderCircle, RotateCcw, ScanSearch, Send, X } from 'lucide-react';
+import { Ban, Check, CircleAlert, CircleDashed, CirclePause, CirclePlay, Clock3, Hourglass, LoaderCircle, Pause, RotateCcw, ScanSearch, Send, UserRoundCheck, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AttemptStatus, EventRecord, EventType, TaskStatus, TicketStatus } from '../../src/core/types.ts';
 import type { PublicAttempt } from '../../src/shared/dashboard.ts';
@@ -12,6 +12,10 @@ const STATUSES: Record<RunStatus, { label: string; tone: string; icon: LucideIco
   ASSIGNED: { label: '已分配', tone: 'live', icon: Send },
   RUNNING: { label: '运行中', tone: 'live', icon: LoaderCircle },
   VERIFYING: { label: '验收中', tone: 'live', icon: ScanSearch },
+  WAITING_INPUT: { label: '等待输入', tone: 'warning', icon: CircleAlert },
+  WAITING_REVIEW: { label: '等待审核', tone: 'warning', icon: UserRoundCheck },
+  PAUSE_REQUESTED: { label: '正在暂停', tone: 'warning', icon: Pause },
+  PAUSED: { label: '已暂停', tone: 'warning', icon: Pause },
   COMPLETED: { label: '已完成', tone: 'success', icon: Check },
   SUCCEEDED: { label: '执行成功', tone: 'success', icon: Check },
   BLOCKED: { label: '已阻塞', tone: 'warning', icon: CirclePause },
@@ -29,6 +33,7 @@ export function statusView(status: RunStatus, reason?: string | null) {
 export const EVENTS: Record<EventType, { label: string; tone: string; key?: boolean }> = {
   INPUT_RECEIVED: { label: '收到用户输入', tone: 'neutral', key: true },
   PLANNING_STARTED: { label: '开始拆分需求', tone: 'live', key: true },
+  REQUEST_ROUTED: { label: 'Request 已路由', tone: 'neutral', key: true },
   PLAN_CORRECTION_REQUESTED: { label: '计划校验后重新拆分', tone: 'warning', key: true },
   TASK_CREATED: { label: '任务已创建', tone: 'neutral', key: true },
   TICKET_READY: { label: 'Ticket 已就绪', tone: 'neutral' },
@@ -49,6 +54,8 @@ export const EVENTS: Record<EventType, { label: string; tone: string; key?: bool
   VERIFICATION_PASSED: { label: '验收通过', tone: 'success', key: true },
   VERIFICATION_FAILED: { label: '验收未通过', tone: 'danger', key: true },
   VERIFICATION_UNKNOWN: { label: '验收结果未知', tone: 'warning', key: true },
+  HUMAN_REVIEW_REQUESTED: { label: '等待用户审核', tone: 'warning', key: true },
+  HUMAN_REVIEW_RESOLVED: { label: '用户审核已处理', tone: 'success', key: true },
   RETRY_REQUESTED: { label: '进入重试队列', tone: 'warning', key: true },
   TASK_BLOCKED: { label: '任务已阻塞', tone: 'warning', key: true },
   TASK_FAILED: { label: '任务已失败', tone: 'danger', key: true },
@@ -57,6 +64,12 @@ export const EVENTS: Record<EventType, { label: string; tone: string; key?: bool
   TASK_CANCELLED: { label: '任务已取消', tone: 'neutral', key: true },
   CANCEL_PROPAGATED: { label: '执行器已确认取消', tone: 'neutral', key: true },
   CANCEL_PROPAGATION_FAILED: { label: '执行器取消未确认', tone: 'warning', key: true },
+  PAUSE_REQUESTED: { label: '收到暂停请求', tone: 'warning', key: true },
+  PAUSE_PROPAGATED: { label: '执行器已暂停', tone: 'neutral' },
+  PAUSE_PROPAGATION_FAILED: { label: '暂停未完全确认', tone: 'warning', key: true },
+  CHECKPOINT_CREATED: { label: '已保存暂停检查点', tone: 'neutral' },
+  TASK_PAUSED: { label: '任务已暂停', tone: 'warning', key: true },
+  TASK_RESUMED: { label: '任务已恢复', tone: 'live', key: true },
 };
 
 export function eventLabel(event: EventRecord): string {
@@ -84,6 +97,10 @@ const REASONS: Record<string, string> = {
   project_deliverable_missing: '缺少通过文件检查的项目产物。',
   text_deliverable_missing: '没有可交付的文本。',
   retry_requested: '等待下一次执行尝试。',
+  human_intervention_required: '等待用户介入。',
+  paused_by_user: '用户主动暂停了任务。',
+  pause_unconfirmed: '暂停时仍有执行结果未确认。',
+  human_retry_requested: '用户选择重新执行。',
 };
 
 export function reasonText(reason: string | null, attempts?: readonly PublicAttempt[]): string | null {

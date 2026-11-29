@@ -22,7 +22,7 @@ function channelOf(record: { channelId?: string; project?: { id: string } } | un
   return record?.channelId ?? (record?.project && channelIdForProject(record.project.id));
 }
 
-export class Conversations {
+export class RequestThreads {
   readonly #store: SqliteStore;
   readonly #planning = new Map<string, { control: AbortController; work: Promise<void> }>();
   readonly #controller: Controller;
@@ -74,7 +74,7 @@ export class Conversations {
     if (channelId && lastChannel && lastChannel !== channelId) throw new RunmeldError('这条输入记录属于另一个频道。');
     const project = this.#files.bindProject(selectedChannel.project.id);
     const turn: ChatTurn = {
-      id: `turn-${randomUUID()}`, requestId: `request-${randomUUID()}`, prompt, mode, channelId: selectedChannel.id,
+      id: `turn-${randomUUID()}`, requestId: `request-${randomUUID()}`, threadId: chat.id, kind: 'request', prompt, mode, channelId: selectedChannel.id,
       requestedBy, attachments: attachments?.length ? attachments : undefined, project, createdAt: now,
     };
     chat.channelId = selectedChannel.id;
@@ -94,10 +94,12 @@ export class Conversations {
         const { plan, route, usage, correction } = await makePlan(config, mode, [...history, { user: prompt }], signal, projectContext, state);
         signal.throwIfAborted();
         turn.planner = { model: planner.model, reportedModel: usage.reportedModel, totalTokens: usage.totalTokens };
+        turn.route = route;
+        turn.requestMode = route.action === 'create_task' ? 'create' : route.action === 'continue_task' ? 'continue' : route.action === 'change_task' ? 'change' : route.action === 'attach_ticket' ? 'attach' : route.action === 'ask_clarification' ? 'clarify' : route.action === 'pause_task' ? 'pause' : route.action === 'stop_task' ? 'stop' : 'ignore';
         if (plan.kind === 'clarify') turn.reply = { kind: 'clarify', text: plan.question };
         else {
           const parentTaskId = route.action === 'continue_task' || route.action === 'change_task' ? route.targetTaskId : undefined;
-          if ((route.action === 'continue_task' || route.action === 'change_task' || route.action === 'stop_task') && !route.targetTaskId) {
+          if ((route.action === 'continue_task' || route.action === 'change_task' || route.action === 'stop_task' || route.action === 'pause_task') && !route.targetTaskId) {
             throw new RunmeldError('入口判断缺少目标任务，请重新描述要继续或修改的事务。');
           }
           if (route.action === 'attach_ticket') throw new RunmeldError('当前版本请使用“继续任务”处理后续要求，暂不支持直接附加到 Ticket。');
@@ -107,6 +109,18 @@ export class Conversations {
             this.#controller.cancel(target.id);
             turn.taskId = target.id;
             turn.reply = { kind: 'cancelled', text: '已请求停止目标任务。' };
+            return;
+          }
+          if (route.action === 'pause_task') {
+            const target = route.targetTaskId && this.#store.findTask(route.targetTaskId);
+            if (!target || channelOf(target) !== selectedChannel.id) throw new RunmeldError('入口判定的暂停目标不属于当前项目频道。');
+            this.#controller.pause(target.id);
+            turn.taskId = target.id;
+            turn.reply = { kind: 'cancelled', text: '已请求暂停目标任务。' };
+            return;
+          }
+          if (route.action === 'ignore_request') {
+            turn.reply = { kind: 'cancelled', text: '这条请求已记录，暂未启动任务。' };
             return;
           }
           let baseDelivery;
@@ -121,6 +135,8 @@ export class Conversations {
           }
           const task = this.#controller.create({
             ...plan.taskSpec, id: turn.id, project, baseDelivery, request: prompt, requestId: turn.requestId,
+            threadId: chat.id,
+            requestMode: route.action === 'create_task' ? 'create' : route.action === 'continue_task' ? 'continue' : route.action === 'change_task' ? 'change' : 'create',
             attachments: turn.attachments,
             channelId: selectedChannel.id, requestedBy: turn.requestedBy, parentTaskId,
           }, { source: 'conversation', input: prompt, receivedAt: turn.createdAt, startedAt, model: planner.model, reportedModel: usage.reportedModel, correction, route });
@@ -157,3 +173,5 @@ export class Conversations {
   }
 
 }
+
+export { RequestThreads as Conversations };

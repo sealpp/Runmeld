@@ -68,9 +68,9 @@ function TaskInspector({ item, origin, clear }: { item: ClusterItem; origin: str
       <div className="cluster-links"><Link to={runUrl(item.id, origin)}><Workflow size={14} />架构回放</Link>
         <Link to={runUrl(item.id, origin, 'list')}><ListChecks size={14} />票据清单</Link>
         <Link to={runUrl(item.id, origin, 'graph')}><GitBranch size={14} />依赖图</Link>
-        {origin === 'cluster' && item.channelId && <Link to={channelUrl(item.channelId, { focus: item.id })}><Hash size={14} />进入所属频道</Link>}
+        {origin === 'cluster' && item.channelId && <Link to={channelUrl(item.channelId, { highlight: item.id })}><Hash size={14} />进入所属频道</Link>}
         {item.status === 'COMPLETED' && <a href={downloadUrl(item.id)} download><ArrowDownToLine size={14} />下载交付物</a>}</div>
-    </> : <div className="cluster-links"><Link to={item.channelId ? channelUrl(item.channelId, { thread: item.conversationId, focus: item.id }) : `/chats/${encodeURIComponent(item.conversationId)}`}><MessageCircle size={14} />查看请求与反馈</Link></div>}
+  </> : <div className="cluster-links"><Link to={item.channelId ? channelUrl(item.channelId, { thread: item.conversationId, highlight: item.id }) : `/chats/${encodeURIComponent(item.conversationId)}`}><MessageCircle size={14} />查看请求与反馈</Link></div>}
   </section>;
 }
 
@@ -82,24 +82,29 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
   const [resource, setResource] = useState<ExecutionResource | null>(null);
   const { snapshot, error, refresh } = feed;
   const data = snapshot ?? EMPTY;
-  const requestedId = params.get('focus');
+  const requestedId = params.get('highlight') ?? params.get('focus');
   const focused = data.items.find(({ id }) => id === requestedId);
   const conversationId = params.get('thread') ?? undefined;
   const panel = channel && params.get('panel') !== 'tasks' ? 'activity' : 'tasks';
   const origin = channel?.id ?? (examples ? 'examples' : 'cluster');
   const overview = clusterView(data);
-  const current = focused ? clusterView(data, focused.id) : overview;
+  const current = overview;
   const change = (key: string, value: string | null) => setParams((previous) => {
     const next = new URLSearchParams(previous);
     if (value) next.set(key, value); else next.delete(key);
     return next;
   }, { replace: true });
-  const focus = (id: string | null) => change('focus', id);
+  const focus = (id: string | null) => setParams((previous) => {
+    const next = new URLSearchParams(previous);
+    if (id) next.set('highlight', id); else next.delete('highlight');
+    next.delete('focus');
+    return next;
+  }, { replace: true });
   const metrics = [
-    { label: '正在规划', value: overview.planning, unit: '项请求', icon: ScanLine, style: 'plan' },
-    { label: '正在运行', value: overview.running, unit: '个任务', icon: Activity, style: 'run' },
-    { label: '活跃执行器', value: overview.workers.length, unit: '个实例', icon: Bot, style: 'worker' },
-    { label: '需要处理', value: overview.attention, unit: '项', icon: CircleAlert, style: 'hold' },
+    { label: '规划', value: overview.planning, icon: ScanLine, style: 'plan' },
+    { label: '运行', value: overview.running, icon: Activity, style: 'run' },
+    { label: '执行器', value: overview.workers.length, icon: Bot, style: 'worker' },
+    { label: '待处理', value: overview.attention, icon: CircleAlert, style: 'hold' },
   ];
   const delivered = orderedWork(data.items.filter((item) => item.kind === 'task' && item.status === 'COMPLETED')).slice(0, 3);
   return <div className="main-content cluster-page">
@@ -110,10 +115,11 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
       {channel?.description && <p>{channel.description}</p>}</div>
       {channel && <button className="button button-secondary" type="button" onClick={onEdit}><Settings2 size={15} />频道设置</button>}</header>
     {error && <p className="notice notice-danger" role="alert">{error} {snapshot && '显示上次读取的状态。'}</p>}
-    <dl className="cluster-metrics" aria-label="当前范围的运行指标">{metrics.map(({ label, value, unit, icon: Icon, style }) => <div key={label} data-metric={style} data-active={value > 0 || undefined}>
-      <dt><Icon size={16} />{label}</dt><dd>{snapshot ? value : '—'} <small>{unit}</small></dd></div>)}</dl>
+    <dl className="cluster-metrics" aria-label="当前范围的运行指标">{metrics.map(({ label, value, icon: Icon, style }) => <div key={label} data-metric={style} data-active={value > 0 || undefined}>
+      <dt title={label}><Icon size={16} /><span className="cluster-visually-hidden">{label}</span></dt>
+      <dd title={`${label}: ${snapshot ? value : '—'}`}>{snapshot ? value : '—'}</dd></div>)}</dl>
     <div className="cluster-layout" data-wide={wide || undefined}><div className="cluster-primary">
-      {focused && <div className="cluster-focus-strip"><Focus size={14} /><span>聚焦</span><strong>{focused.goal}</strong><button type="button" onClick={() => focus(null)} aria-label="显示全部任务"><X size={14} /></button></div>}
+      {focused && <div className="cluster-focus-strip"><Focus size={14} /><span>高亮</span><strong>{focused.goal}</strong><button type="button" onClick={() => focus(null)} aria-label="清除高亮"><X size={14} /></button></div>}
       {requestedId && snapshot && !focused && <div className="cluster-focus-strip" role="status"><span>该记录已移出近期队列，正在显示整个集群。</span><button type="button" onClick={() => focus(null)} aria-label="关闭提示"><X size={14} /></button></div>}
       <ClusterTopology view={current} scope={channel ? '本频道任务' : examples ? '演示任务' : '所有频道'} connected={Boolean(snapshot && !error)} focused={focused} focus={focus} wide={wide} toggleWidth={() => setWide(!wide)} onResource={setResource} />
       {current.workers.length > 0 && <section className="panel cluster-deliveries" aria-label="活跃票据">
@@ -122,13 +128,13 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
           title={`${worker.goal} · ${worker.profile} · ${statusView(worker.status).label}`}><code style={{ color: taskColor(worker.taskId) }}>#{worker.taskId.slice(-6)}</code>
           <strong>{worker.objective}</strong><small>{worker.profile}</small><Focus size={14} /></button></li>)}</ul>
       </section>}
-      {focused ? <TaskInspector item={focused} origin={origin} clear={() => focus(null)} /> : <section className="panel cluster-deliveries" aria-label="最近交付">
-        <header className="panel-header"><div className="panel-heading"><CheckCheck size={17} /><h2>最近交付</h2></div>
+      {focused ? <TaskInspector item={focused} origin={origin} clear={() => focus(null)} /> : <section className="panel cluster-deliveries" aria-label="最近结果">
+        <header className="panel-header"><div className="panel-heading"><CheckCheck size={17} /><h2>最近结果</h2></div>
           <span className="panel-meta">{snapshot && <><Radio size={12} /> 更新于 {clock.format(new Date(snapshot.observedAt))}</>}</span></header>
         {delivered.length ? <ul>{delivered.map((item) => <li key={item.id}><button type="button" onClick={() => focus(item.id)}>
           <span className="cluster-done"><CheckCheck size={16} /></span><strong>{item.goal}</strong><small title={sourceLabel(item)}>{sourceLabel(item)}</small>
           <code style={{ color: taskColor(item.id) }}>#{item.id.slice(-6)}</code><CornerUpRight size={14} /></button></li>)}</ul>
-          : <p className="cluster-no-delivery">{snapshot ? '交付通过验收后会显示在这里。' : '正在读取交付记录。'}</p>}
+          : <p className="cluster-no-delivery">{snapshot ? '任务完成后会显示在这里。' : '正在读取任务结果。'}</p>}
       </section>}
     </div><aside className="panel cluster-inspect" aria-label="工作面板">
       {channel ? <div className="cluster-rail-tabs" role="group" aria-label="频道面板">

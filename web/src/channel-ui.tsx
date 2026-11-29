@@ -94,7 +94,7 @@ export function ChannelActivityList({ entries, channel }: { entries: ChannelActi
     {!entries.length ? <p className="channel-quiet">在此提交第一项需求，进度与交付会出现在这里。</p> : <ol>{entries.map((entry) => {
       const intakeStates = { PLANNING: { label: '规划中', tone: 'live' }, CLARIFY: { label: '待澄清', tone: 'warning' }, ANSWERED: { label: '已回复', tone: 'neutral' } };
       const state = entry.status === 'PLANNING' || entry.status === 'CLARIFY' || entry.status === 'ANSWERED' ? intakeStates[entry.status] : statusView(entry.status);
-      const taskUrl = channelUrl(channel.id, { focus: entry.taskId ?? entry.id, panel: 'tasks' });
+      const taskUrl = channelUrl(channel.id, { highlight: entry.taskId ?? entry.id, panel: 'tasks' });
       return <li key={entry.id}><header><strong>本地维护者</strong><time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })} {clock.format(new Date(entry.createdAt))}</time></header>
         <p>{entry.prompt}</p><div className="channel-entry-meta"><span className={`status-badge tone-${state.tone}`}>{state.label}</span>
           {entry.attachmentCount > 0 && <small><Paperclip size={12} />{entry.attachmentCount}</small>}</div>

@@ -19,7 +19,7 @@ import { deliveryVerifier } from '../verification/delivery.ts';
 import { markdownBytes, projectArchive } from './artifacts.ts';
 import type { ProjectFiles } from './artifacts.ts';
 import { ChannelRegistry } from './channels.ts';
-import { Conversations, finalAttempt } from './conversations.ts';
+import { RequestThreads, finalAttempt } from './conversations.ts';
 import { demoTask, runScenarioFixture } from './demos.ts';
 import { resolveModel, runtimeEndpoint } from './settings.ts';
 import type { ProviderConfig, SettingsStore } from './settings.ts';
@@ -100,7 +100,7 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
     ).finally(() => runs.delete(taskId));
     runs.set(taskId, work);
   }
-  const conversations = new Conversations(store, controller, files, channels, start);
+  const requestThreads = new RequestThreads(store, controller, files, channels, start);
 
   api.use('*', async (context, next) => {
     const url = new URL(context.req.url);
@@ -113,7 +113,7 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
     await next();
   });
 
-  api.get('/cluster', (context) => context.json(store.cluster((id) => conversations.isPlanning(id))));
+  api.get('/cluster', (context) => context.json(store.cluster((id) => requestThreads.isPlanning(id))));
   api.get('/examples/cluster', (context) => context.json(store.cluster(() => false, { kind: 'examples' })));
   api.get('/examples/tasks', (context) => context.json(store.list('examples').reverse()));
   api.get('/tasks', (context) => context.json(store.list('workspace').reverse()));
@@ -138,7 +138,7 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
   });
   api.get('/channels/:id/cluster', (context) => {
     const channel = channels.require(context.req.param('id'));
-    return context.json(store.cluster((id) => conversations.isPlanning(id), { kind: 'channel', id: channel.id }));
+    return context.json(store.cluster((id) => requestThreads.isPlanning(id), { kind: 'channel', id: channel.id }));
   });
   api.get('/channels/:id/state', (context) => {
     const channel = channels.require(context.req.param('id'));
@@ -208,14 +208,14 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
   });
 
   api.get('/conversations', (context) => context.json(store.listConversations()));
-  api.get('/conversations/:id', (context) => context.json(conversations.read(context.req.param('id'), context.req.query('channelId'))));
+  api.get('/conversations/:id', (context) => context.json(requestThreads.read(context.req.param('id'), context.req.query('channelId'))));
   api.post('/conversations/messages', bodyLimit({ maxSize: 65_536 }), async (context) => {
     const input = chatInput.safeParse(await context.req.json().catch(() => null));
     if (!input.success) throw new RunmeldError('请输入 1 到 8,000 字符的需求。');
     const { conversationId, prompt, mode, channelId, projectId, actorId, attachments } = input.data;
-    return context.json(conversations.send(conversationId, prompt, mode, settings.read(), channelId, projectId, actorId, attachments), 202);
+    return context.json(requestThreads.send(conversationId, prompt, mode, settings.read(), channelId, projectId, actorId, attachments), 202);
   });
-  api.post('/conversations/:id/cancel', (context) => context.json(conversations.cancel(context.req.param('id'), context.req.query('channelId'))));
+  api.post('/conversations/:id/cancel', (context) => context.json(requestThreads.cancel(context.req.param('id'), context.req.query('channelId'))));
 
   api.get('/tasks/:id/download', (context) => {
     const state = store.inspect(context.req.param('id'));
@@ -258,7 +258,24 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
     if (isTerminalTask(store.read(taskId).task.status)) {
       return context.json({ error: '此任务已经结束。' }, 409);
     }
+    controller.resume(taskId);
     start(taskId);
+    return context.json(inspect(taskId), 202);
+  });
+
+  api.post('/tasks/:id/pause', (context) => {
+    const taskId = context.req.param('id');
+    controller.pause(taskId);
+    return context.json(inspect(taskId));
+  });
+
+  api.post('/tasks/:id/review', bodyLimit({ maxSize: 16_384 }), async (context) => {
+    const input = z.strictObject({ assignmentId: IdSchema, decision: z.enum(['approve', 'retry', 'cancel']), response: z.string().max(8_000).optional() })
+      .safeParse(await context.req.json().catch(() => null));
+    if (!input.success) throw new RunmeldError('请提供有效的审核决定。');
+    const taskId = context.req.param('id');
+    const snapshot = controller.review(taskId, input.data.assignmentId, input.data.decision, input.data.response);
+    if (input.data.decision !== 'cancel' && !isTerminalTask(snapshot.task.status)) start(taskId);
     return context.json(inspect(taskId), 202);
   });
 
@@ -301,7 +318,7 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
   });
 
   return { api, async close() {
-    await conversations.close();
+    await requestThreads.close();
     for (const taskId of runs.keys()) controller.cancel(taskId);
     await Promise.allSettled(runs.values());
   } };

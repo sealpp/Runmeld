@@ -35,6 +35,16 @@ interface EventRow {
   created_at: string;
 }
 
+function hydrateState(state: TaskState): TaskState {
+  state.task.interventionPolicy ??= 'automatic';
+  state.requests ??= [];
+  state.humanAssignments ??= [];
+  state.pauseRequested ??= false;
+  state.pauseCheckpoint ??= null;
+  for (const ticket of state.tickets) ticket.spec.interventionPolicy ??= state.task.interventionPolicy;
+  return state;
+}
+
 export class SqliteStore {
   readonly #database: DatabaseSync;
 
@@ -64,12 +74,12 @@ export class SqliteStore {
   }
 
   read(taskId: string): TaskState {
-    return JSON.parse(this.#get(taskId).snapshot) as TaskState;
+    return hydrateState(JSON.parse(this.#get(taskId).snapshot) as TaskState);
   }
 
   findTask(taskId: string): TaskRecord | null {
     const row = this.#find(taskId);
-    return row ? (JSON.parse(row.snapshot) as TaskState).task : null;
+    return row ? hydrateState(JSON.parse(row.snapshot) as TaskState).task : null;
   }
 
   listConversations(): ConversationSummary[] {
@@ -158,7 +168,7 @@ export class SqliteStore {
   write<Result>(taskId: string, now: number, owner: string | null, update: (write: TaskWrite) => Result): Result {
     return this.#transaction(() => {
       const row = this.#get(taskId);
-      const state = JSON.parse(row.snapshot) as TaskState;
+      const state = hydrateState(JSON.parse(row.snapshot) as TaskState);
       const activeRunner = row.lease_until !== null && row.lease_until > now
         ? row.lease_owner
         : null;

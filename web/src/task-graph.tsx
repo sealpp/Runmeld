@@ -55,19 +55,19 @@ export function TaskGraph({ tickets, states, selected, select, vertical = false,
     const status = state?.status ?? 'CREATED';
     const { label, tone } = statusView(status, state?.reason);
     const current = ticket.id === active;
-    const delivery = ticket.id === outputTicketId;
+    const resultTicket = ticket.id === outputTicketId;
     const attemptCount = attemptCounts?.get(ticket.id) ?? 0;
     return {
       id: ticket.id, position: vertical ? { x: row * COLUMN_GAP, y: level * 134 } : { x: level * 270, y: row * 110 },
       sourcePosition: vertical ? Position.Bottom : Position.Right, targetPosition: vertical ? Position.Top : Position.Left,
       className: `ticket-graph-node tone-${tone}${selected === ticket.id ? ' is-selected' : ''}${current ? ' is-current' : ''}`,
-      ariaLabel: `${ticket.spec.objective} ${label}${current ? '，当前事件' : ''}${delivery ? '，交付票' : ''}`,
+      ariaLabel: `${ticket.spec.objective} ${label}${current ? '，当前事件' : ''}${resultTicket ? '，结果票' : ''}`,
       ariaRole: 'button',
       domAttributes: { 'aria-pressed': selected === ticket.id },
       data: { label: <div className="graph-node-text">
         <div className="graph-node-heading"><StatusIcon status={status} reason={state?.reason} /><strong title={ticket.spec.objective}>{ticket.spec.objective}</strong></div>
         <div className="graph-node-badges">
-          {current && <span className="graph-node-current">当前事件</span>}{delivery && <span className="graph-node-delivery">交付票</span>}
+          {current && <span className="graph-node-current">当前事件</span>}{resultTicket && <span className="graph-node-result">结果票</span>}
           {attemptCounts && <small>尝试 {attemptCount} / {ticket.spec.maxAttempts}</small>}
         </div>
       </div> },

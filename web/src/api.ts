@@ -57,8 +57,14 @@ export function startDemo(scenario: DemoScenario, variant: string): Promise<Crea
   });
 }
 
-export function runAction(id: string, action: 'cancel' | 'resume'): Promise<DashboardRun> {
+export function runAction(id: string, action: 'cancel' | 'pause' | 'resume'): Promise<DashboardRun> {
   return request(`${taskPath(id)}/${action}`, { method: 'POST' });
+}
+
+export function reviewTask(id: string, assignmentId: string, decision: 'approve' | 'retry' | 'cancel', response?: string): Promise<DashboardRun> {
+  return request(`${taskPath(id)}/review`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId, decision, response }),
+  });
 }
 
 export function downloadUrl(id: string): string {

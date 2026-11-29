@@ -18,7 +18,7 @@ import '@xyflow/react/dist/style.css';
 import './architecture-flow.css';
 
 const SYMBOL_LABELS = {
-  port: { label: '输入 / 交付', icon: LogIn },
+  port: { label: '输入 / 结果', icon: LogIn },
   module: { label: '处理模块', icon: Workflow },
   state: { label: '任务状态', icon: Archive },
   area: { label: '区域', icon: LayoutGrid },
@@ -40,7 +40,6 @@ const PACKETS = {
   verdict: { icon: Check, label: '验收通过' },
   state: { icon: ListChecks, label: '状态更新' },
   retry: { icon: RotateCcw, label: '重试请求' },
-  delivery: { icon: PackageCheck, label: '交付产物' },
   change: { icon: FileDiff, label: '资源变更' },
   ...RESOURCES,
 };
@@ -104,7 +103,6 @@ function PacketBadge({ packet, tone }: { packet: Packet; tone: string }) {
 function transferPacket(from: Module, to: Module, type: ReplayStep['event']['type']): Packet['kind'] {
   if (from === 'input') return 'request';
   if (from === 'assembler') return type === 'ASSEMBLY_BLOCKED' ? 'state' : 'spec';
-  if (to === 'delivery') return 'delivery';
   if (from === 'controller' && to === 'context') {
     if (type === 'VERIFICATION_PASSED') return 'verdict';
     if (type === 'RETRY_REQUESTED') return 'retry';
@@ -191,7 +189,7 @@ function TicketInspector({ goal, tickets, states, outputTicketId, currentTicketI
         return <li key={id} className="flow-context-ticket" aria-current={currentTicketId === id ? 'step' : undefined}>
           <StatusIcon status={state?.status ?? 'CREATED'} reason={state?.reason} />
           <span title={id}>{spec.objective}</span>
-          {id === outputTicketId && <span className="ticket-delivery-mark" role="img" aria-label="交付票" title="交付票"><PackageCheck size={15} aria-hidden="true" /></span>}
+          {id === outputTicketId && <span className="ticket-result-mark" role="img" aria-label="结果票" title="结果票"><PackageCheck size={15} aria-hidden="true" /></span>}
         </li>;
       })}
     </ul>
@@ -268,16 +266,15 @@ export function ArchitectureFlow({ current, attempts, resolvedAttempt, assemblyD
     const { icon: Icon, description, kind } = MODULES[module];
     const active = !settled && current?.stage === module;
     const sending = !settled && current?.from === module;
-    const delivered = module === 'delivery' && settled && status === 'COMPLETED';
     const combining = module === 'assembler' && hasResourceBundle && moving;
     const showingStatus = module === 'controller' && !settled && controllerStatus;
-    const content = <div className={`flow-symbol flow-module tone-${tone}${active ? ' flow-module-current' : ''}${sending ? ' flow-module-source' : ''}${delivered ? ' flow-delivered' : ''}${combining ? ' flow-module-combining' : ''}`}
+    const content = <div className={`flow-symbol flow-module tone-${tone}${active ? ' flow-module-current' : ''}${sending ? ' flow-module-source' : ''}${combining ? ' flow-module-combining' : ''}`}
       data-stage={module} data-flow-kind={kind} aria-current={active ? 'step' : undefined}>
       <div className="flow-module-heading">
-        <span className="flow-module-icon">{delivered ? <Check size={18} /> : <Icon size={18} />}</span>
+        <span className="flow-module-icon"><Icon size={18} /></span>
         <div className="flow-module-copy"><strong className="flow-module-title">{FLOW_STAGES[module]}</strong>
           {module !== 'context' && <p className={showingStatus ? 'flow-controller-status' : 'flow-module-description'}>
-            {showingStatus || (delivered ? '交付完成' : description)}
+            {showingStatus || description}
           </p>}
         </div>
       </div>
@@ -320,9 +317,8 @@ export function ArchitectureFlow({ current, attempts, resolvedAttempt, assemblyD
       const kind = transferPacket(from, to, event.type);
       packet = { kind, detail: kind === 'request' ? request : selectedTicket?.spec.objective };
     }
-    const delivered = settled && status === 'COMPLETED' && to === 'delivery';
     const returning = from === 'assembler' || (from === 'controller' && to === 'context');
-    return { id: `${from}:${to}`, path, packet, tone: delivered ? 'success' : tone, settled: delivered,
+    return { id: `${from}:${to}`, path, packet, tone,
       role: returning ? 'return' : undefined, delay: hasResourceBundle && from === 'assembler' ? CONFIG_RETURN_DELAY_MS : undefined };
   });
 

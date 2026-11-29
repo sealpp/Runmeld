@@ -11,6 +11,9 @@ export function workState(item: ClusterItem): { group: WorkGroup; label: string;
     if (item.status === 'CLARIFY') return { group: 'attention', label: '待澄清', tone: 'warning' };
     return { group: item.status === 'FAILED' ? 'attention' : 'ended', ...statusView(item.status) };
   }
+  if (item.status === 'PAUSED' || item.status === 'PAUSE_REQUESTED' || item.status === 'WAITING_INPUT' || item.status === 'WAITING_REVIEW') {
+    return { group: 'attention', ...statusView(item.status, item.reason) };
+  }
   if (!isTerminalTask(item.status) && item.status !== 'BLOCKED') {
     if (item.runnerActive) return { group: 'active', ...statusView(item.status) };
     return { group: 'attention', label: '待恢复', tone: 'warning' };
@@ -31,8 +34,8 @@ export function taskColor(id: string): string {
   return TASK_COLORS[hash % TASK_COLORS.length]!;
 }
 
-export function clusterView(snapshot: ClusterSnapshot, focusId?: string | null) {
-  const items = focusId ? snapshot.items.filter(({ id }) => id === focusId) : snapshot.items;
+export function clusterView(snapshot: ClusterSnapshot, highlightId?: string | null) {
+  const items = highlightId ? snapshot.items.filter(({ id }) => id === highlightId) : snapshot.items;
   const tasks = items.filter((item) => item.kind === 'task');
   const active = tasks.filter((task) => workState(task).group === 'active');
   const planning = items.filter((item) => item.status === 'PLANNING').length;

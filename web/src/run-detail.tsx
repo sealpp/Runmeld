@@ -1,10 +1,10 @@
-import { Check, ChevronDown, ChevronRight, CircleAlert, Clock3, FileCheck, FileText, GitBranch, Layers, ListChecks, LoaderCircle, RotateCcw, Square, Timer, Zap } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, CircleAlert, Clock3, FileCheck, FileText, GitBranch, Layers, ListChecks, LoaderCircle, Pause, RotateCcw, Square, Timer, UserRoundCheck, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
 import type { EventRecord, TicketRecord } from '../../src/core/types.ts';
 import type { DashboardRun, PublicAttempt } from '../../src/shared/dashboard.ts';
-import { errorText, runAction } from './api.ts';
+import { errorText, reviewTask, runAction } from './api.ts';
 import { EVENTS, clock, duration, number, reasonText, statusView } from './labels.ts';
 import type { RunStatus } from './labels.ts';
 import { StatusIcon, TicketStatusKey } from './status-icon.tsx';
@@ -16,17 +16,17 @@ function StatusBadge({ status, reason }: { status: RunStatus; reason?: string | 
 
 export function RunDetail({ run, reconnecting }: { run: DashboardRun; reconnecting: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [action, setAction] = useState<'cancel' | 'resume' | null>(null);
+  const [action, setAction] = useState<'cancel' | 'resume' | 'pause' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { task, tickets, attempts, events } = run;
   const finished = isTerminalTask(task.status);
-  const activeTicket = tickets.find(({ status }) => status === 'RUNNING' || status === 'VERIFYING');
+  const activeTicket = tickets.find(({ status }) => status === 'RUNNING' || status === 'VERIFYING' || status === 'WAITING_REVIEW' || status === 'WAITING_INPUT');
   const interestingTicket = attempts.find(({ status }) => status === 'FAILED') ?? attempts.at(-1);
   const fallbackId = activeTicket?.id ?? interestingTicket?.ticketId ?? tickets[0]?.id;
   const selected = tickets.find(({ id }) => id === (selectedId ?? fallbackId));
   const taskReason = reasonText(task.statusReason, attempts);
 
-  async function update(next: 'cancel' | 'resume') {
+  async function update(next: 'cancel' | 'resume' | 'pause') {
     setError(null);
     setAction(next);
     try {
@@ -47,6 +47,7 @@ export function RunDetail({ run, reconnecting }: { run: DashboardRun; reconnecti
         </div>
         {!finished && <div className="run-actions">
           {!run.runnerActive && (task.demo && task.status === 'BLOCKED' ? <Link className="button button-secondary" to="/examples">更换输入资料</Link> : <button className="button button-secondary" type="button" disabled={action !== null} onClick={() => { void update('resume'); }}><RotateCcw size={15} /> 尝试恢复</button>)}
+          {run.runnerActive && <button className="button button-secondary" type="button" disabled={action !== null} onClick={() => { void update('pause'); }}><Pause size={15} />暂停</button>}
           <button className="button button-secondary" type="button" disabled={action !== null || run.cancelRequested} onClick={() => { void update('cancel'); }}><Square size={14} /> {run.cancelRequested ? '正在取消' : '取消运行'}</button>
         </div>}
       </div>
@@ -55,6 +56,8 @@ export function RunDetail({ run, reconnecting }: { run: DashboardRun; reconnecti
       {taskReason && !error && <p className={`notice ${task.status === 'FAILED' ? 'notice-danger' : ''}`} role="status"><CircleAlert size={16} />{taskReason}</p>}
 
       <RunMetrics run={run} />
+
+      {run.humanAssignments.filter(({ status }) => status === 'PENDING').map((assignment) => <HumanReview key={assignment.id} taskId={task.id} assignment={assignment} onError={setError} />)}
 
       <div className="run-grid">
         <div className="min-w-0 space-y-4">
@@ -78,6 +81,27 @@ export function RunDetail({ run, reconnecting }: { run: DashboardRun; reconnecti
       </div>
     </section>
   );
+}
+
+function HumanReview({ taskId, assignment, onError }: {
+  taskId: string; assignment: DashboardRun['humanAssignments'][number]; onError: (message: string | null) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  async function decide(decision: 'approve' | 'retry' | 'cancel') {
+    setBusy(true);
+    onError(null);
+    try { await reviewTask(taskId, assignment.id, decision); }
+    catch (failure) { onError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel review-callout" aria-label="等待用户审核">
+    <header className="panel-header"><div className="panel-heading"><UserRoundCheck size={18} /><h3>等待用户审核</h3></div><span className="panel-meta mono">{assignment.ticketId}</span></header>
+    <div className="inspector-body"><p>{assignment.question}</p><div className="run-actions">
+      <button className="button button-primary" type="button" disabled={busy} onClick={() => { void decide('approve'); }}><Check size={15} />通过</button>
+      <button className="button button-secondary" type="button" disabled={busy} onClick={() => { void decide('retry'); }}><RotateCcw size={15} />重试</button>
+      <button className="button button-secondary" type="button" disabled={busy} onClick={() => { void decide('cancel'); }}><Square size={14} />取消</button>
+    </div></div>
+  </section>;
 }
 
 function RunMetrics({ run }: { run: DashboardRun }) {

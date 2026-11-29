@@ -12,7 +12,6 @@ type ReplayRun = Pick<DashboardRun, 'task' | 'tickets' | 'attempts' | 'events'>;
 
 export const FLOW_STAGES = {
   input: '统一入口', planner: 'Planner', context: '任务上下文', controller: 'Controller', assembler: '执行组装器', executor: '执行器',
-  delivery: '交付',
 } as const;
 export type FlowStage = keyof typeof FLOW_STAGES;
 type Transfer = { stage: FlowStage; from?: FlowStage; controllerStatus?: string };
@@ -23,6 +22,7 @@ export const CONFIG_RETURN_DELAY_MS = PACKET_TRAVEL_MS + 80;
 const TRANSFERS: Record<EventType, Transfer> = {
   INPUT_RECEIVED: { stage: 'input' },
   PLANNING_STARTED: { stage: 'planner', from: 'input' },
+  REQUEST_ROUTED: { stage: 'planner' },
   PLAN_CORRECTION_REQUESTED: { stage: 'planner' },
   TASK_CREATED: { stage: 'context' },
   TICKET_READY: { stage: 'controller', from: 'context' },
@@ -43,14 +43,22 @@ const TRANSFERS: Record<EventType, Transfer> = {
   VERIFICATION_PASSED: { stage: 'context', from: 'controller', controllerStatus: '验收通过' },
   VERIFICATION_FAILED: { stage: 'controller', controllerStatus: '验收未通过' },
   VERIFICATION_UNKNOWN: { stage: 'context', from: 'controller', controllerStatus: '无法判定' },
+  HUMAN_REVIEW_REQUESTED: { stage: 'context', from: 'controller', controllerStatus: '等待用户审核' },
+  HUMAN_REVIEW_RESOLVED: { stage: 'context', from: 'controller', controllerStatus: '用户审核已处理' },
   RETRY_REQUESTED: { stage: 'context', from: 'controller', controllerStatus: '安排重试' },
   TASK_BLOCKED: { stage: 'context', from: 'controller' },
   TASK_FAILED: { stage: 'context', from: 'controller' },
-  TASK_COMPLETED: { stage: 'delivery', from: 'controller' },
+  TASK_COMPLETED: { stage: 'context', from: 'controller', controllerStatus: '任务已完成' },
   CANCEL_REQUESTED: { stage: 'controller' },
   TASK_CANCELLED: { stage: 'context', from: 'controller' },
   CANCEL_PROPAGATED: { stage: 'controller', from: 'executor' },
   CANCEL_PROPAGATION_FAILED: { stage: 'controller', from: 'executor' },
+  PAUSE_REQUESTED: { stage: 'controller' },
+  PAUSE_PROPAGATED: { stage: 'controller', from: 'executor' },
+  PAUSE_PROPAGATION_FAILED: { stage: 'controller', from: 'executor' },
+  CHECKPOINT_CREATED: { stage: 'context', from: 'controller' },
+  TASK_PAUSED: { stage: 'context', from: 'controller' },
+  TASK_RESUMED: { stage: 'controller', from: 'context' },
 };
 
 export function clusterTransfer(type: EventType): Transfer {
@@ -187,8 +195,9 @@ export function replayFrame(run: ReplayRun, cursor: number) {
     }
     const ticket = event.ticketId && tickets.get(event.ticketId);
     const reason = stringReason(event);
-    if (event.type === 'TASK_COMPLETED' || event.type === 'TASK_BLOCKED' || event.type === 'TASK_FAILED' || event.type === 'TASK_CANCELLED') {
-      status = event.type === 'TASK_COMPLETED' ? 'COMPLETED' : event.type === 'TASK_BLOCKED' ? 'BLOCKED' : event.type === 'TASK_FAILED' ? 'FAILED' : 'CANCELLED';
+    if (event.type === 'TASK_COMPLETED' || event.type === 'TASK_BLOCKED' || event.type === 'TASK_FAILED' || event.type === 'TASK_CANCELLED' || event.type === 'TASK_PAUSED' || event.type === 'TASK_RESUMED') {
+      status = event.type === 'TASK_COMPLETED' ? 'COMPLETED' : event.type === 'TASK_BLOCKED' ? 'BLOCKED' : event.type === 'TASK_FAILED' ? 'FAILED'
+        : event.type === 'TASK_CANCELLED' ? 'CANCELLED' : event.type === 'TASK_PAUSED' ? 'PAUSED' : 'RUNNING';
       taskReason = reason;
     }
     if (event.type === 'TASK_CANCELLED' || (event.type === 'TASK_FAILED' && reason === 'deadline_exceeded')) {
@@ -207,6 +216,9 @@ export function replayFrame(run: ReplayRun, cursor: number) {
         ticket.status = 'RUNNING'; ticket.reason = null; status = 'RUNNING'; taskReason = null;
       }
       if (event.type === 'ATTEMPT_REPORTED') { ticket.status = 'VERIFYING'; ticket.reason = null; }
+      if (event.type === 'HUMAN_REVIEW_REQUESTED') { ticket.status = 'WAITING_REVIEW'; ticket.reason = 'human_intervention_required'; }
+      if (event.type === 'PAUSE_PROPAGATED') { ticket.status = 'PAUSED'; ticket.reason = 'paused_by_user'; }
+      if (event.type === 'TASK_RESUMED' && ticket.status === 'PAUSED') { ticket.status = 'READY'; ticket.reason = null; }
       if (event.type === 'ATTEMPT_INTERRUPTED') { ticket.status = 'BLOCKED'; ticket.reason = 'execution_unconfirmed'; }
       if (event.type === 'VERIFICATION_UNKNOWN') { ticket.status = 'BLOCKED'; ticket.reason = 'verification_unknown'; }
       if (event.type === 'VERIFICATION_PASSED') { ticket.status = 'COMPLETED'; ticket.reason = null; }

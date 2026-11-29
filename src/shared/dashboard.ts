@@ -1,4 +1,4 @@
-import type { AttemptRecord, AttachmentRef as CoreAttachmentRef, ProjectBinding, RouteDecision, TaskRecord, TaskSnapshot } from '../core/types.ts';
+import type { AttemptRecord, AttachmentRef as CoreAttachmentRef, ProjectBinding, RequestMode, RouteDecision, TaskRecord, TaskSnapshot } from '../core/types.ts';
 
 export const LOCAL_MEMBER_ID = 'member-local';
 
@@ -59,6 +59,9 @@ export type InputAttachment = AttachmentRef;
 export interface ChatTurn {
   id: string;
   requestId: string;
+  threadId?: string;
+  kind?: 'request';
+  requestMode?: RequestMode;
   prompt: string;
   mode: ChatMode;
   channelId?: string;
@@ -68,6 +71,7 @@ export interface ChatTurn {
   project?: ProjectBinding;
   createdAt: string;
   planner?: { model: string; reportedModel?: string; totalTokens: number | null };
+  route?: RouteDecision;
   reply?: { kind: 'clarify' | 'error' | 'cancelled'; text: string };
 }
 

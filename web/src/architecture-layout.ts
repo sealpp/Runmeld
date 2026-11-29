@@ -17,7 +17,7 @@ export interface Layout {
 }
 
 function port(box: Box, side: Position, fraction = .5): Point {
-  const clearance = 4;
+  const clearance = 0;
   if (side === Position.Left || side === Position.Right) {
     return { x: side === Position.Left ? box.x - clearance : box.x + box.width + clearance, y: box.y + box.height * fraction, side };
   }
@@ -37,31 +37,37 @@ const modules = {
   planner: { x: 170, y: 43, width: 154, height: 74 },
   context: { x: 370, y: 0, width: 304, height: 160 },
   controller: { x: 726, y: 43, width: 177, height: 74 },
-  delivery: { x: 966, y: 43, width: 154, height: 74 },
 } satisfies Partial<Record<Module, Box>>;
 
 const assembler: Box = { x: 370, y: 234, width: 304, height: 74 };
 const resourceArea: Box = { x: 0, y: 234, width: 324, height: 202 };
+const execution: Box = { x: 726, y: 234, width: 394, height: 138 };
 
-export const WIDE_LAYOUT: Layout = {
-  modules: { ...modules, assembler },
-  execution: { x: 726, y: 234, width: 394, height: 138 },
-  resourceArea,
-  resources: Object.fromEntries(EXECUTION_RESOURCES.map((resource, index) => [resource, {
+function makeLayout(context: Box, contextReturnFraction: number): Layout {
+  const moduleLayout = { ...modules, context, assembler } as Record<Module, Box>;
+  const resources = Object.fromEntries(EXECUTION_RESOURCES.map((resource, index) => [resource, {
     x: resourceArea.x + 12 + (index % 2) * 154,
     y: resourceArea.y + 40 + Math.floor(index / 2) * 38,
     width: 146, height: 34,
-  }])) as Record<ExecutionResource, Box>,
-  routes: [
-    { from: 'input', to: 'planner', path: route(port(modules.input, Position.Right), port(modules.planner, Position.Left)) },
-    { from: 'planner', to: 'context', path: route(port(modules.planner, Position.Right), port(modules.context, Position.Left)) },
-    { from: 'context', to: 'controller', path: route(port(modules.context, Position.Right), port(modules.controller, Position.Left)) },
-    { from: 'controller', to: 'context', path: route(port(modules.controller, Position.Left, 58 / 74), port(modules.context, Position.Right, 101 / 160)) },
-    { from: 'controller', to: 'delivery', path: route(port(modules.controller, Position.Right), port(modules.delivery, Position.Left)) },
-    { from: 'controller', to: 'assembler', path: route(port(modules.controller, Position.Bottom, .15), port(assembler, Position.Top, .55), { centerY: 182 }) },
-    { from: 'assembler', to: 'controller', path: route(port(assembler, Position.Top, .72), port(modules.controller, Position.Bottom, .3), { centerY: 204 }) },
-  ],
-};
+  }])) as Record<ExecutionResource, Box>;
+  return {
+    modules: moduleLayout,
+    execution,
+    resourceArea,
+    resources,
+    routes: [
+      { from: 'input', to: 'planner', path: route(port(moduleLayout.input, Position.Right), port(moduleLayout.planner, Position.Left)) },
+      { from: 'planner', to: 'context', path: route(port(moduleLayout.planner, Position.Right), port(moduleLayout.context, Position.Left)) },
+      { from: 'context', to: 'controller', path: route(port(moduleLayout.context, Position.Right), port(moduleLayout.controller, Position.Left)) },
+      { from: 'controller', to: 'context', path: route(port(moduleLayout.controller, Position.Left, 58 / 74), port(moduleLayout.context, Position.Right, contextReturnFraction)) },
+      { from: 'controller', to: 'assembler', path: route(port(moduleLayout.controller, Position.Bottom, .15), port(assembler, Position.Top, .55), { centerY: 182 }) },
+      { from: 'assembler', to: 'controller', path: route(port(assembler, Position.Top, .72), port(moduleLayout.controller, Position.Bottom, .3), { centerY: 204 }) },
+    ],
+  };
+}
+
+export const WIDE_LAYOUT: Layout = makeLayout({ x: 370, y: 0, width: 304, height: 160 }, 101 / 160);
+export const CLUSTER_LAYOUT: Layout = makeLayout({ x: 370, y: 36, width: 304, height: 88 }, 65 / 88);
 
 export function executorSlots(layout: Layout, count: number): Box[] {
   const { x, y, width, height } = layout.execution;

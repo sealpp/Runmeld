@@ -26,7 +26,7 @@ export const AttachmentRefSchema = z.strictObject({
 });
 export type AttachmentRef = z.infer<typeof AttachmentRefSchema>;
 
-export const ROUTE_ACTIONS = ['create_task', 'continue_task', 'change_task', 'attach_ticket', 'ask_clarification', 'stop_task'] as const;
+export const ROUTE_ACTIONS = ['create_task', 'continue_task', 'change_task', 'attach_ticket', 'ask_clarification', 'stop_task', 'pause_task', 'ignore_request'] as const;
 export const RouteDecisionSchema = z.strictObject({
   action: z.enum(ROUTE_ACTIONS),
   targetTaskId: IdSchema.optional(),
@@ -36,23 +36,73 @@ export const RouteDecisionSchema = z.strictObject({
 });
 export type RouteDecision = z.infer<typeof RouteDecisionSchema>;
 
-export const TASK_STATUSES = ['PENDING', 'RUNNING', 'BLOCKED', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
+export const REQUEST_MODES = ['create', 'continue', 'change', 'attach', 'clarify', 'stop', 'pause', 'ignore'] as const;
+export const RequestModeSchema = z.enum(REQUEST_MODES);
+export type RequestMode = (typeof REQUEST_MODES)[number];
+
+export const REQUEST_STATUSES = ['RECEIVED', 'ROUTING', 'ACCEPTED', 'CLARIFICATION_NEEDED', 'IGNORED', 'REJECTED'] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+
+export interface RequestRecord {
+  id: string;
+  threadId?: string;
+  actorId?: string;
+  channelId?: string;
+  projectId?: string;
+  text: string;
+  mode?: RequestMode;
+  status: RequestStatus;
+  targetTaskId?: string;
+  targetTicketId?: string;
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+export const INTERVENTION_POLICIES = ['automatic', 'human_on_failure', 'human_on_uncertainty', 'human_required'] as const;
+export const InterventionPolicySchema = z.enum(INTERVENTION_POLICIES);
+export type InterventionPolicy = (typeof INTERVENTION_POLICIES)[number];
+
+export const TASK_STATUSES = [
+  'PENDING', 'RUNNING', 'WAITING_INPUT', 'WAITING_REVIEW', 'PAUSE_REQUESTED', 'PAUSED',
+  'BLOCKED', 'COMPLETED', 'FAILED', 'CANCELLED',
+] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const TICKET_STATUSES = [
-  'CREATED',
-  'READY',
-  'RUNNING',
-  'VERIFYING',
-  'BLOCKED',
-  'COMPLETED',
-  'FAILED',
-  'CANCELLED',
+  'CREATED', 'READY', 'RUNNING', 'VERIFYING', 'WAITING_INPUT', 'WAITING_REVIEW',
+  'PAUSE_REQUESTED', 'PAUSED', 'BLOCKED', 'COMPLETED', 'FAILED', 'CANCELLED',
 ] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
-export const ATTEMPT_STATUSES = ['ASSIGNED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'INTERRUPTED', 'CANCELLED'] as const;
+export const ATTEMPT_STATUSES = ['ASSIGNED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'INTERRUPTED', 'PAUSED', 'CANCELLED'] as const;
 export type AttemptStatus = (typeof ATTEMPT_STATUSES)[number];
+
+export const HUMAN_ASSIGNMENT_STATUSES = ['PENDING', 'ANSWERED', 'DECLINED', 'EXPIRED'] as const;
+export type HumanAssignmentStatus = (typeof HUMAN_ASSIGNMENT_STATUSES)[number];
+
+export const HumanAssignmentSchema = z.strictObject({
+  id: IdSchema,
+  taskId: IdSchema,
+  ticketId: IdSchema,
+  kind: z.enum(['review', 'input']),
+  status: z.enum(HUMAN_ASSIGNMENT_STATUSES).default('PENDING'),
+  question: z.string().trim().min(1).max(4_000),
+  options: z.array(z.string().trim().min(1).max(120)).max(8).optional(),
+  requestedBy: z.enum(['planner', 'executor', 'verifier']),
+  createdAt: z.iso.datetime({ offset: true }),
+  answeredAt: z.iso.datetime({ offset: true }).nullable().default(null),
+  response: z.string().max(8_000).nullable().default(null),
+});
+export type HumanAssignment = z.infer<typeof HumanAssignmentSchema>;
+
+export interface PauseCheckpoint {
+  createdAt: string;
+  reason: 'user_requested' | 'dependency_blocked' | 'system_shutdown';
+  attemptIds: string[];
+  ticketIds: string[];
+  workspaceRevisions: Record<string, string>;
+  pendingEffects: string[];
+}
 
 export const CriterionSchema = z.strictObject({
   id: IdSchema,
@@ -135,6 +185,7 @@ export const TicketSpecSchema = z.strictObject({
   profiles: z.array(IdSchema).min(1).optional(),
   directory: ProjectPathSchema.optional(),
   contextRefs: z.array(ProjectPathSchema).max(8).optional(),
+  interventionPolicy: InterventionPolicySchema.default('automatic'),
   maxAttempts: z.number().int().positive().default(2),
   mock: MockScriptSchema.optional(),
 });
@@ -154,9 +205,12 @@ export const TaskSpecSchema = z.strictObject({
   goal: z.string().trim().min(1),
   request: z.string().max(64_000).optional(),
   requestId: IdSchema.optional(),
+  threadId: IdSchema.optional(),
+  requestMode: RequestModeSchema.optional(),
   channelId: IdSchema.optional(),
   requestedBy: IdSchema.optional(),
   parentTaskId: IdSchema.optional(),
+  interventionPolicy: InterventionPolicySchema.default('automatic'),
   attachments: z.array(AttachmentRefSchema).max(12).optional(),
   budget: BudgetSchema.default({ maxAttempts: 20 }),
   deadline: z.iso.datetime({ offset: true }).optional(),
@@ -224,6 +278,7 @@ export interface Candidate {
 export const EVENT_TYPES = [
   'INPUT_RECEIVED',
   'PLANNING_STARTED',
+  'REQUEST_ROUTED',
   'PLAN_CORRECTION_REQUESTED',
   'TASK_CREATED',
   'TICKET_READY',
@@ -244,6 +299,8 @@ export const EVENT_TYPES = [
   'VERIFICATION_PASSED',
   'VERIFICATION_FAILED',
   'VERIFICATION_UNKNOWN',
+  'HUMAN_REVIEW_REQUESTED',
+  'HUMAN_REVIEW_RESOLVED',
   'RETRY_REQUESTED',
   'TASK_BLOCKED',
   'TASK_FAILED',
@@ -252,6 +309,12 @@ export const EVENT_TYPES = [
   'TASK_CANCELLED',
   'CANCEL_PROPAGATED',
   'CANCEL_PROPAGATION_FAILED',
+  'PAUSE_REQUESTED',
+  'PAUSE_PROPAGATED',
+  'PAUSE_PROPAGATION_FAILED',
+  'CHECKPOINT_CREATED',
+  'TASK_PAUSED',
+  'TASK_RESUMED',
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
@@ -260,9 +323,12 @@ export interface TaskRecord {
   goal: string;
   request?: string;
   requestId?: string;
+  threadId?: string;
+  requestMode?: RequestMode;
   channelId?: string;
   requestedBy?: string;
   parentTaskId?: string;
+  interventionPolicy: InterventionPolicy;
   attachments?: AttachmentRef[];
   demo?: { scenario: string; variant: string };
   status: TaskStatus;
@@ -347,12 +413,16 @@ export interface ExecutionEffect {
 
 export interface TaskState {
   task: TaskRecord;
+  requests: RequestRecord[];
   tickets: TicketRecord[];
   profiles: Profile[];
   attempts: AttemptRecord[];
   artifacts: ArtifactRecord[];
   decisions: DecisionRecord[];
   effects: ExecutionEffect[];
+  humanAssignments: HumanAssignment[];
+  pauseRequested: boolean;
+  pauseCheckpoint: PauseCheckpoint | null;
   cancelRequested: boolean;
 }
 

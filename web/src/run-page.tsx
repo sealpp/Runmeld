@@ -1,4 +1,4 @@
-import { ArrowLeft, Clock3, Download, GitBranch, ListChecks, LoaderCircle, RotateCcw, Square } from 'lucide-react';
+import { ArrowLeft, Clock3, Download, GitBranch, ListChecks, LoaderCircle, Pause, RotateCcw, Square } from 'lucide-react';
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
@@ -37,10 +37,10 @@ function RunRecord({ id, view, chat, origin, autoPlay, startAtParallel, setView 
   const location = useLocation();
   const [selectedCursor, setCursor] = useState<number | null | undefined>(startAtParallel ? undefined : autoPlay ? 0 : null);
   const [selection, select] = useState<string>();
-  const [action, setAction] = useState<'resume' | 'cancel' | null>(null);
+  const [action, setAction] = useState<'resume' | 'pause' | 'cancel' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  async function control(next: 'resume' | 'cancel') {
+  async function control(next: 'resume' | 'pause' | 'cancel') {
     setAction(next);
     setActionError(null);
     try { await runAction(id, next); }
@@ -49,7 +49,7 @@ function RunRecord({ id, view, chat, origin, autoPlay, startAtParallel, setView 
   }
 
   const scenario = DEMO_SCENARIOS.find(({ id }) => id === run?.task.demo?.scenario);
-  const focus = `?focus=${encodeURIComponent(id)}`;
+  const focus = `?highlight=${encodeURIComponent(id)}`;
   let backTo = `/${focus}`, backLabel = '返回集群总览';
   if (scenario || origin === 'examples') {
     backTo = origin === 'examples' ? `/examples/cluster${focus}` : '/examples'; backLabel = '返回场景演示';
@@ -81,6 +81,7 @@ function RunRecord({ id, view, chat, origin, autoPlay, startAtParallel, setView 
       <div className="run-actions">
         {resultReady && <a className="button button-secondary" href={downloadUrl(id)} download><Download size={15} />下载交付物</a>}
         {!finished && !run.runnerActive && view !== 'list' && (scenario && run.task.status === 'BLOCKED' ? <Link className="button button-secondary" to="/examples">更换输入资料</Link> : <button type="button" className="button button-secondary" disabled={action !== null} onClick={() => { void control('resume'); }}><RotateCcw size={15} />继续</button>)}
+        {!finished && run.runnerActive && view !== 'list' && <button type="button" className="button button-secondary" disabled={action !== null} onClick={() => { void control('pause'); }}><Pause size={14} />{action === 'pause' ? '正在暂停' : '暂停'}</button>}
         {!finished && view !== 'list' && <button type="button" className="button button-secondary" disabled={run.cancelRequested || action !== null} onClick={() => { void control('cancel'); }}><Square size={14} />{run.cancelRequested ? '正在停止' : '停止'}</button>}
       </div>
     </div>

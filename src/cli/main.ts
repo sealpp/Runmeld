@@ -17,6 +17,7 @@ const HELP = `Usage: pnpm runmeld <command> [argument] [--db <path>] [--json]
   create <spec.json>  Save a task without starting it
   run <spec.json>     Create a task and run it to an outcome
   resume <task-id>    Continue a saved task
+  pause <task-id>     Pause a running task
   cancel <task-id>    Request cancellation
   tasks               List tasks
   inspect <task-id>   Show tickets, attempts and event history
@@ -26,7 +27,7 @@ const HELP = `Usage: pnpm runmeld <command> [argument] [--db <path>] [--json]
 The default database is .runmeld/state.db. All execution is simulated.`;
 
 const ARITY = new Map([
-  ['init', 0], ['create', 1], ['run', 1], ['resume', 1], ['cancel', 1],
+  ['init', 0], ['create', 1], ['run', 1], ['resume', 1], ['pause', 1], ['cancel', 1],
   ['tasks', 0], ['inspect', 1], ['profiles', 1], ['stats', 1],
 ]);
 
@@ -139,7 +140,11 @@ async function main(): Promise<number> {
       case 'run':
         return await runTask(controller, controller.create(readSpec(argument!)).id, json);
       case 'resume':
+        controller.resume(argument!);
         return await runTask(controller, argument!, json);
+      case 'pause':
+        printSnapshot(json, controller.pause(argument!));
+        break;
       case 'cancel':
         printSnapshot(json, controller.cancel(argument!));
         break;

@@ -302,6 +302,44 @@ describe('scheduling constraints', () => {
 });
 
 describe('cancellation and report idempotence', () => {
+  it('pauses at a safe boundary, stores a checkpoint, and resumes without replaying a settled attempt', async () => {
+    const pause = pausedExecutor();
+    const { controller, store } = setup({ executor: pause.executor });
+    const { id } = controller.create(task());
+    const running = controller.run(id);
+    try {
+      await pause.entered;
+      expect(controller.pause(id).task.status).toBe('PAUSE_REQUESTED');
+      pause.resume();
+      const paused = await running;
+      expect(paused.task.status).toBe('PAUSED');
+      expect(paused.pauseCheckpoint?.reason).toBe('user_requested');
+      expect(paused.events.some(({ type }) => type === 'CHECKPOINT_CREATED')).toBe(true);
+      const before = paused.attempts.length;
+      controller.resume(id);
+      const resumed = await controller.run(id);
+      expect(resumed.task.status).toBe('COMPLETED');
+      expect(resumed.attempts.length).toBe(before + 1);
+      expect(store.hasActiveRunner(id)).toBe(false);
+    } finally {
+      pause.resume();
+      await running;
+    }
+  });
+
+  it('waits for a HumanAssignment when the ticket requires review', async () => {
+    const { controller } = setup();
+    const { id } = controller.create(task([{ ...ticket('work'), interventionPolicy: 'human_required' }]));
+    const waiting = await controller.run(id);
+    expect(waiting.task.status).toBe('WAITING_REVIEW');
+    const assignment = waiting.humanAssignments[0];
+    expect(assignment).toMatchObject({ status: 'PENDING', ticketId: 'work', kind: 'review' });
+    controller.review(id, assignment!.id, 'approve', '确认通过');
+    const completed = await controller.run(id);
+    expect(completed.task.status).toBe('COMPLETED');
+    expect(completed.humanAssignments[0]?.status).toBe('ANSWERED');
+  });
+
   it('cancels every in-flight read and records the confirmation per executor', async () => {
     const { executor, entered, resume } = pausedExecutor(2);
     const { controller } = setup({ executor });

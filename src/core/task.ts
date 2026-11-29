@@ -53,9 +53,12 @@ export function createTaskState(input: unknown, ids: IdGenerator, now: number): 
       goal: spec.goal,
       request: spec.request,
       requestId: spec.requestId,
+      threadId: spec.threadId,
+      requestMode: spec.requestMode,
       channelId: spec.channelId,
       requestedBy: spec.requestedBy,
       parentTaskId: spec.parentTaskId,
+      interventionPolicy: spec.interventionPolicy,
       attachments: spec.attachments,
       status: 'PENDING',
       statusReason: null,
@@ -68,6 +71,10 @@ export function createTaskState(input: unknown, ids: IdGenerator, now: number): 
       createdAt: timestamp,
       updatedAt: timestamp,
     },
+    requests: spec.requestId && spec.request ? [{
+      id: spec.requestId, threadId: spec.threadId, actorId: spec.requestedBy, channelId: spec.channelId,
+      projectId: spec.project?.id, text: spec.request, mode: spec.requestMode, status: 'ACCEPTED', createdAt: timestamp,
+    }] : [],
     tickets: spec.tickets.map((ticket, seq) => ({
       taskId: id,
       id: ticket.id,
@@ -83,6 +90,9 @@ export function createTaskState(input: unknown, ids: IdGenerator, now: number): 
     artifacts: [],
     decisions: [],
     effects: [],
+    humanAssignments: [],
+    pauseRequested: false,
+    pauseCheckpoint: null,
     cancelRequested: false,
   };
 }

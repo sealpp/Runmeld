@@ -1,4 +1,4 @@
-import { Archive, BookOpen, Bot, Brain, Cpu, FolderCode, Layers, LogIn, Network, PackageCheck, Plug, Workflow, Wrench } from 'lucide-react';
+import { Archive, BookOpen, Bot, Brain, Cpu, FolderCode, Layers, LogIn, Network, Plug, Workflow, Wrench } from 'lucide-react';
 import type { ExecutionResource } from '../../src/core/resources.ts';
 import type { Module } from './architecture-layout.ts';
 
@@ -8,7 +8,6 @@ export const MODULES = {
   context: { icon: Archive, description: '', kind: 'state' },
   controller: { icon: Network, description: '派发与验收', kind: 'module' },
   assembler: { icon: Layers, description: '为票据组装执行配置', kind: 'module' },
-  delivery: { icon: PackageCheck, description: '交付产物', kind: 'port' },
 } as const satisfies Record<Module, object>;
 
 export const RESOURCES = {
