@@ -9,9 +9,9 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev": "vite --configLoader native",
+    "dev": "vite --configLoader native --port 4181 --strictPort",
     "build": "vite build --configLoader native",
-    "start": "node src/server/main.ts",
+    "start": "node --watch src/server/main.ts",
     "runmeld": "node src/cli/main.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --project web/tsconfig.json",

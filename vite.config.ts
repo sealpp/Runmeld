@@ -26,6 +26,8 @@ export default defineConfig({
   plugins: [react(), tailwind(), localApi()],
   server: {
     host: '127.0.0.1',
+    port: 4181,
+    strictPort: true,
     fs: {
       deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/me_Runmeld/**', '**/refs/**', '**/.runmeld/**', '**/data/**'],
     },

@@ -5,12 +5,12 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { openLocalDashboard } from './local.ts';
 
 const host = '127.0.0.1';
-const port = Number(process.env.RUNMELD_PORT ?? 4173);
+const port = 4181;
 const root = fileURLToPath(new URL('../../dist/', import.meta.url));
 if (!existsSync(new URL('../../dist/index.html', import.meta.url))) {
   throw new Error('Build the dashboard with pnpm build before starting it.');
 }
-if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid RUNMELD_PORT.');
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid local port.');
 
 const { app, close } = openLocalDashboard();
 app.get('/assets/*', serveStatic({ root }));
