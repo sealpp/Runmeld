@@ -67,6 +67,12 @@ export function reviewTask(id: string, assignmentId: string, decision: 'approve'
   });
 }
 
+export function respondHumanInput(id: string, assignmentId: string, response: string): Promise<DashboardRun> {
+  return request(`${taskPath(id)}/input`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId, response }),
+  });
+}
+
 export function downloadUrl(id: string): string {
   return `/api${taskPath(id)}/download`;
 }

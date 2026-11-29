@@ -279,6 +279,16 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
     return context.json(inspect(taskId), 202);
   });
 
+  api.post('/tasks/:id/input', bodyLimit({ maxSize: 16_384 }), async (context) => {
+    const input = z.strictObject({ assignmentId: IdSchema, response: z.string().trim().min(1).max(8_000) })
+      .safeParse(await context.req.json().catch(() => null));
+    if (!input.success) throw new RunmeldError('请填写用户输入。');
+    const taskId = context.req.param('id');
+    controller.respondInput(taskId, input.data.assignmentId, input.data.response);
+    start(taskId);
+    return context.json(inspect(taskId), 202);
+  });
+
   api.post('/tasks/:id/cancel', (context) => {
     const taskId = context.req.param('id');
     controller.cancel(taskId);

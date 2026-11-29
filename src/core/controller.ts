@@ -218,6 +218,25 @@ export class Controller {
     return this.#store.inspect(taskId);
   }
 
+  respondInput(taskId: string, assignmentId: string, response: string): TaskSnapshot {
+    const now = this.#now();
+    const text = response.trim();
+    if (!text) throw new RunmeldError('human input response must not be empty');
+    this.#store.write(taskId, now, null, (write) => {
+      const assignment = write.state.humanAssignments.find(({ id, kind }) => id === assignmentId && kind === 'input' && assignmentStatusOpen(write.state, id));
+      if (!assignment) throw new RunmeldError(`human input assignment "${assignmentId}" is not pending`);
+      const ticket = write.state.tickets.find(({ id }) => id === assignment.ticketId);
+      if (!ticket) throw new RunmeldError(`ticket "${assignment.ticketId}" does not exist`);
+      assignment.status = 'ANSWERED';
+      assignment.answeredAt = new Date(now).toISOString();
+      assignment.response = text;
+      transitionTicket(ticket, 'READY', now, 'human_input_received');
+      if (write.state.task.status === 'WAITING_INPUT') transitionTask(write.state, 'RUNNING', 'human_input_received');
+      this.#event(write, { type: 'HUMAN_INPUT_RESOLVED', ticketId: ticket.id, payload: { assignmentId } });
+    });
+    return this.#store.inspect(taskId);
+  }
+
   async run(taskId: string): Promise<TaskSnapshot> {
     const owner = this.#ids.next('runner');
     this.#store.acquire(taskId, owner, this.#now(), this.#leaseMs);
@@ -623,8 +642,10 @@ export class Controller {
         }
       } else {
         this.#event(write, { type: 'VERIFICATION_UNKNOWN', ...fields });
-        if (ticket.spec.interventionPolicy === 'human_on_uncertainty' || ticket.spec.interventionPolicy === 'human_required') {
-          this.#requestHumanAssignment(write, ticket, 'review', '自动验收无法确认结果，请补充判断或选择后续动作。', 'verifier', now, fields);
+        if (ticket.spec.interventionPolicy === 'human_on_uncertainty') {
+          this.#requestHumanAssignment(write, ticket, 'input', '自动验收无法确认结果，请补充必要信息后继续。', 'verifier', now, fields);
+        } else if (ticket.spec.interventionPolicy === 'human_required') {
+          this.#requestHumanAssignment(write, ticket, 'review', '自动验收无法确认结果，请选择通过、重试或取消。', 'verifier', now, fields);
         } else {
           transitionTicket(ticket, 'BLOCKED', now, 'verification_unknown');
         }
@@ -648,7 +669,7 @@ export class Controller {
     write.state.humanAssignments.push(assignment);
     transitionTicket(ticket, kind === 'review' ? 'WAITING_REVIEW' : 'WAITING_INPUT', now, 'human_intervention_required');
     transitionTask(write.state, kind === 'review' ? 'WAITING_REVIEW' : 'WAITING_INPUT', 'human_intervention_required');
-    this.#event(write, { type: 'HUMAN_REVIEW_REQUESTED', ...fields, payload: { ...fields.payload, assignmentId: assignment.id, requestedBy } });
+    this.#event(write, { type: kind === 'input' ? 'HUMAN_INPUT_REQUESTED' : 'HUMAN_REVIEW_REQUESTED', ...fields, payload: { ...fields.payload, assignmentId: assignment.id, requestedBy } });
   }
 
   async #cancelAttempt(attemptId: string): Promise<boolean> {

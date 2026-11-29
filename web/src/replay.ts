@@ -45,6 +45,8 @@ const TRANSFERS: Record<EventType, Transfer> = {
   VERIFICATION_UNKNOWN: { stage: 'context', from: 'controller', controllerStatus: '无法判定' },
   HUMAN_REVIEW_REQUESTED: { stage: 'context', from: 'controller', controllerStatus: '等待用户审核' },
   HUMAN_REVIEW_RESOLVED: { stage: 'context', from: 'controller', controllerStatus: '用户审核已处理' },
+  HUMAN_INPUT_REQUESTED: { stage: 'context', from: 'controller', controllerStatus: '等待用户输入' },
+  HUMAN_INPUT_RESOLVED: { stage: 'controller', from: 'context', controllerStatus: '用户输入已收到' },
   RETRY_REQUESTED: { stage: 'context', from: 'controller', controllerStatus: '安排重试' },
   TASK_BLOCKED: { stage: 'context', from: 'controller' },
   TASK_FAILED: { stage: 'context', from: 'controller' },
@@ -217,6 +219,7 @@ export function replayFrame(run: ReplayRun, cursor: number) {
       }
       if (event.type === 'ATTEMPT_REPORTED') { ticket.status = 'VERIFYING'; ticket.reason = null; }
       if (event.type === 'HUMAN_REVIEW_REQUESTED') { ticket.status = 'WAITING_REVIEW'; ticket.reason = 'human_intervention_required'; }
+      if (event.type === 'HUMAN_INPUT_REQUESTED') { ticket.status = 'WAITING_INPUT'; ticket.reason = 'human_intervention_required'; }
       if (event.type === 'PAUSE_PROPAGATED') { ticket.status = 'PAUSED'; ticket.reason = 'paused_by_user'; }
       if (event.type === 'TASK_RESUMED' && ticket.status === 'PAUSED') { ticket.status = 'READY'; ticket.reason = null; }
       if (event.type === 'ATTEMPT_INTERRUPTED') { ticket.status = 'BLOCKED'; ticket.reason = 'execution_unconfirmed'; }

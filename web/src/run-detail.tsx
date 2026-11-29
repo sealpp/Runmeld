@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
 import type { EventRecord, TicketRecord } from '../../src/core/types.ts';
 import type { DashboardRun, PublicAttempt } from '../../src/shared/dashboard.ts';
-import { errorText, reviewTask, runAction } from './api.ts';
+import { errorText, respondHumanInput, reviewTask, runAction } from './api.ts';
 import { EVENTS, clock, duration, number, reasonText, statusView } from './labels.ts';
 import type { RunStatus } from './labels.ts';
 import { StatusIcon, TicketStatusKey } from './status-icon.tsx';
@@ -87,6 +87,7 @@ function HumanReview({ taskId, assignment, onError }: {
   taskId: string; assignment: DashboardRun['humanAssignments'][number]; onError: (message: string | null) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [response, setResponse] = useState('');
   async function decide(decision: 'approve' | 'retry' | 'cancel') {
     setBusy(true);
     onError(null);
@@ -94,13 +95,24 @@ function HumanReview({ taskId, assignment, onError }: {
     catch (failure) { onError(errorText(failure)); }
     finally { setBusy(false); }
   }
+  async function submitInput() {
+    if (!response.trim()) return;
+    setBusy(true);
+    onError(null);
+    try { await respondHumanInput(taskId, assignment.id, response.trim()); setResponse(''); }
+    catch (failure) { onError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
   return <section className="panel review-callout" aria-label="等待用户审核">
     <header className="panel-header"><div className="panel-heading"><UserRoundCheck size={18} /><h3>等待用户审核</h3></div><span className="panel-meta mono">{assignment.ticketId}</span></header>
-    <div className="inspector-body"><p>{assignment.question}</p><div className="run-actions">
+    <div className="inspector-body"><p>{assignment.question}</p>{assignment.kind === 'input' ? <div className="review-response-form">
+      <label>补充输入<textarea value={response} onChange={(event) => setResponse(event.target.value)} maxLength={8000} rows={3} /></label>
+      <button className="button button-primary" type="button" disabled={busy || !response.trim()} onClick={() => { void submitInput(); }}><Check size={15} />提交并继续</button>
+    </div> : <div className="run-actions">
       <button className="button button-primary" type="button" disabled={busy} onClick={() => { void decide('approve'); }}><Check size={15} />通过</button>
       <button className="button button-secondary" type="button" disabled={busy} onClick={() => { void decide('retry'); }}><RotateCcw size={15} />重试</button>
       <button className="button button-secondary" type="button" disabled={busy} onClick={() => { void decide('cancel'); }}><Square size={14} />取消</button>
-    </div></div>
+    </div>}</div>
   </section>;
 }
 

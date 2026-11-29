@@ -56,6 +56,8 @@ export const EVENTS: Record<EventType, { label: string; tone: string; key?: bool
   VERIFICATION_UNKNOWN: { label: '验收结果未知', tone: 'warning', key: true },
   HUMAN_REVIEW_REQUESTED: { label: '等待用户审核', tone: 'warning', key: true },
   HUMAN_REVIEW_RESOLVED: { label: '用户审核已处理', tone: 'success', key: true },
+  HUMAN_INPUT_REQUESTED: { label: '等待用户输入', tone: 'warning', key: true },
+  HUMAN_INPUT_RESOLVED: { label: '用户输入已收到', tone: 'success', key: true },
   RETRY_REQUESTED: { label: '进入重试队列', tone: 'warning', key: true },
   TASK_BLOCKED: { label: '任务已阻塞', tone: 'warning', key: true },
   TASK_FAILED: { label: '任务已失败', tone: 'danger', key: true },
