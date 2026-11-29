@@ -340,6 +340,23 @@ describe('cancellation and report idempotence', () => {
     expect(completed.humanAssignments[0]?.status).toBe('ANSWERED');
   });
 
+  it('routes uncertain verification to a human input assignment before retrying verification', async () => {
+    let checks = 0;
+    const { controller } = setup({ verifier: { async verify() {
+      checks += 1;
+      return checks === 1 ? { outcome: 'unknown', reasons: ['needs_context'] } : { outcome: 'passed', reasons: [] };
+    } } });
+    const { id } = controller.create(task([{ ...ticket('work'), interventionPolicy: 'human_on_uncertainty' }]));
+    const waiting = await controller.run(id);
+    const assignment = waiting.humanAssignments[0];
+    expect(waiting.task.status).toBe('WAITING_INPUT');
+    expect(assignment).toMatchObject({ kind: 'input', status: 'PENDING' });
+    controller.respondInput(id, assignment!.id, '验收所需的补充信息');
+    const completed = await controller.run(id);
+    expect(completed.task.status).toBe('COMPLETED');
+    expect(completed.humanAssignments[0]?.response).toContain('补充信息');
+  });
+
   it('cancels every in-flight read and records the confirmation per executor', async () => {
     const { executor, entered, resume } = pausedExecutor(2);
     const { controller } = setup({ executor });
