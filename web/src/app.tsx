@@ -2,6 +2,7 @@ import { ChevronRight, FlaskConical, Hash, Plus, Radio, Settings2 } from 'lucide
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
 import logo from '../../assets/logo.svg';
+import { DEMO_CHANNEL } from '../../src/shared/dashboard.ts';
 import type { ChannelSummary, ProviderSettings } from '../../src/shared/dashboard.ts';
 import { errorText, getSettings, listChannels, readConversation, useCluster } from './api.ts';
 import { ChannelCreatePage, ChannelDialog, channelUrl } from './channel-ui.tsx';
@@ -91,7 +92,7 @@ export function App() {
           <Route path="/settings" element={<SettingsPage onSaved={setSettings} />} />
           <Route path="/runs/:id" element={<Suspense fallback={<p className="main-content" role="status">正在读取运行视图</p>}><RunPage /></Suspense>} />
           <Route path="/examples" element={<Examples />} />
-          <Route path="/examples/cluster" element={<ClusterWorkspace key="examples" examples feed={feed} />} />
+          <Route path="/examples/cluster" element={<ClusterWorkspace key="examples" channel={DEMO_CHANNEL} examples feed={feed} />} />
           <Route path="/examples/runs/:id" element={<Suspense fallback={<p className="main-content" role="status">正在读取演示记录</p>}><RunPage /></Suspense>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

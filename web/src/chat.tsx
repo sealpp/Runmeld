@@ -13,8 +13,8 @@ function sleepingTask(turn: ConversationView['turns'][number] | undefined): bool
   return !!turn?.task && !isTerminalTask(turn.task.status) && turn.task.status !== 'BLOCKED';
 }
 
-export function ChatWorkspace({ id, channel, visible, settings, onConversation }: {
-  id?: string; channel?: ChannelSummary; visible: boolean; settings: ProviderSettings | null; onConversation: () => void;
+export function ChatWorkspace({ id, channel, visible, settings, readOnly, onConversation }: {
+  id?: string; channel?: ChannelSummary; visible: boolean; settings: ProviderSettings | null; readOnly?: boolean; onConversation: () => void;
 }) {
   const [chat, setChat] = useState<ConversationView | null>(null);
   const [draft, setDraft] = useState('');
@@ -118,7 +118,7 @@ export function ChatWorkspace({ id, channel, visible, settings, onConversation }
       </article>)}
     </div>}
 
-    {channel?.canPost ? <div className="composer-area">
+    {channel?.canPost && !readOnly ? <div className="composer-area">
       {setupNeeded && <div className="settings-callout">
         <span>选择 Planner 模型后即可开始处理事务。</span>
         <Link className="text-link" to="/settings">配置服务商 <ArrowRight size={14} /></Link>
@@ -146,7 +146,7 @@ export function ChatWorkspace({ id, channel, visible, settings, onConversation }
       </form>
       {error && <p className="notice notice-danger" role="alert">{error}</p>}
       {attachments.length > 0 && <AttachmentList attachments={attachments} remove={(id) => setAttachments((current) => current.filter((item) => item.id !== id))} />}
-    </div> : channel && <p className="channel-quiet">频道已归档，历史请求与交付仍可查看。</p>}
+    </div> : channel && <p className="channel-quiet">{readOnly ? '场景演示为只读，选择任务队列查看运行状态。' : '频道已归档，历史请求与交付仍可查看。'}</p>}
   </section>;
 }
 

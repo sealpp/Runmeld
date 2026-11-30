@@ -19,6 +19,12 @@ export interface ChannelSummary {
   canPost: boolean;
 }
 
+export const DEMO_CHANNEL: ChannelSummary = {
+  id: 'channel-demo-scenarios', name: '场景演示', teamId: 'team-local', project: { id: 'demo-scenarios' },
+  description: '只读的本地场景数据，用于观察 Request、Task、Ticket 和执行器的真实流转。',
+  archived: false, memberIds: [LOCAL_MEMBER_ID], canPost: false,
+};
+
 export type ChannelDetails = Pick<ChannelSummary, 'name' | 'description' | 'archived'>;
 
 export interface ProjectStateSummary {

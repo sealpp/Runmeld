@@ -48,7 +48,7 @@ export function Examples() {
     <div className="page-heading"><div><h1>场景演示</h1><p>选一份委托和输入资料，运行后可以沿任务回放每次交接。计划、模型和检索资料均为本地预设。</p></div></div>
     {error && <p className="notice notice-danger" role="alert">{error}</p>}
     <section className="panel parallel-scenario"><GitFork size={22} /><div><h2>跨任务并行演示</h2><p>同时运行工作坊开发与数据库调研，观察两项任务如何各自派发票据。</p></div>
-      <Link to="/examples/cluster" className="text-link">查看演示运行区</Link><button className="button button-primary" type="button" disabled={active !== null} onClick={() => void parallel()}><Play size={15} />{active === 'parallel' ? '启动中' : '启动并行演示'}</button></section>
+      <Link to="/examples/cluster" className="text-link">进入场景频道</Link><button className="button button-primary" type="button" disabled={active !== null} onClick={() => void parallel()}><Play size={15} />{active === 'parallel' ? '启动中' : '启动并行演示'}</button></section>
     <div className="scenario-cards">{DEMO_SCENARIOS.map(({ id, category, label, request, deliverable, variants }) => {
       const Icon = ICONS[id];
       const variant = conditions[id] ?? variants[0].id;

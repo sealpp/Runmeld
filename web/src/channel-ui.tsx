@@ -89,9 +89,9 @@ export function ChannelCreatePage({ created }: { created: (channel: ChannelSumma
   </div>;
 }
 
-export function ChannelActivityList({ entries, channel }: { entries: ChannelActivity[]; channel: ChannelSummary }) {
+export function ChannelActivityList({ entries, channel, readOnly = false }: { entries: ChannelActivity[]; channel: ChannelSummary; readOnly?: boolean }) {
   return <section className="channel-activity" aria-label="频道活动"><h3><MessageCircle size={15} />近期请求</h3>
-    {!entries.length ? <p className="channel-quiet">在此提交第一项需求，进度与交付会出现在这里。</p> : <ol>{entries.map((entry) => {
+    {!entries.length ? <p className="channel-quiet">{readOnly ? '场景任务记录会显示在任务队列和结果面板中。' : '在此提交第一项需求，进度与交付会出现在这里。'}</p> : <ol>{entries.map((entry) => {
       const intakeStates = { PLANNING: { label: '规划中', tone: 'live' }, CLARIFY: { label: '待澄清', tone: 'warning' }, ANSWERED: { label: '已回复', tone: 'neutral' } };
       const state = entry.status === 'PLANNING' || entry.status === 'CLARIFY' || entry.status === 'ANSWERED' ? intakeStates[entry.status] : statusView(entry.status);
       const taskUrl = channelUrl(channel.id, { highlight: entry.taskId ?? entry.id, panel: 'tasks' });

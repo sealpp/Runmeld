@@ -86,7 +86,7 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
   const focused = data.items.find(({ id }) => id === requestedId);
   const conversationId = params.get('thread') ?? undefined;
   const panel = channel && params.get('panel') !== 'tasks' ? 'activity' : 'tasks';
-  const origin = channel?.id ?? (examples ? 'examples' : 'cluster');
+  const origin = examples ? 'examples' : channel?.id ?? 'cluster';
   const overview = clusterView(data);
   const current = overview;
   const change = (key: string, value: string | null) => setParams((previous) => {
@@ -109,11 +109,11 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
   const delivered = orderedWork(data.items.filter((item) => item.kind === 'task' && item.status === 'COMPLETED')).slice(0, 3);
   return <div className="main-content cluster-page">
     {examples && <Link className="text-link page-back" to="/examples"><ArrowLeft size={15} />返回场景演示</Link>}
-    <header className="cluster-page-heading"><div><h1>{channel ? <><Hash size={25} />{channel.name}</> : examples ? '演示运行区' : '集群总览'}</h1>
+    <header className="cluster-page-heading"><div><h1>{channel ? <><Hash size={25} />{channel.name}</> : '集群总览'}</h1>
       {channel ? <p className="channel-project"><FolderCode size={14} /><code>data/projects/{channel.project.id}</code>{channel.archived && <span>已归档</span>}</p>
-        : <p>{examples ? '跟踪本地预设场景的执行与交付。' : '查看各项目频道正在推进的任务。在左侧进入频道即可提交需求。'}</p>}
+        : <p>查看各项目频道正在推进的任务。在左侧进入频道即可提交需求。</p>}
       {channel?.description && <p>{channel.description}</p>}</div>
-      {channel && <button className="button button-secondary" type="button" onClick={onEdit}><Settings2 size={15} />频道设置</button>}</header>
+      {channel && onEdit && <button className="button button-secondary" type="button" onClick={onEdit}><Settings2 size={15} />频道设置</button>}</header>
     {error && <p className="notice notice-danger" role="alert">{error} {snapshot && '显示上次读取的状态。'}</p>}
     <dl className="cluster-metrics" aria-label="当前范围的运行指标">{metrics.map(({ label, value, icon: Icon, style }) => <div key={label} data-metric={style} data-active={value > 0 || undefined}>
       <dt title={label}><Icon size={16} /><span className="cluster-visually-hidden">{label}</span></dt>
@@ -144,10 +144,10 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
       <div hidden={panel !== 'tasks'}><Queue items={data.items} selected={focused?.id} focus={focus} ready={!!snapshot} channels={channel ? undefined : channels} /></div>
       {channel && <div hidden={panel !== 'activity'}>
         {conversationId && <button type="button" className="text-link channel-back" onClick={() => change('thread', null)}><ArrowLeft size={14} />返回频道动态</button>}
-        <ChatWorkspace key={conversationId ?? 'main'} id={conversationId} channel={channel} visible={panel === 'activity'} settings={settings ?? null} onConversation={refresh} />
-        {!conversationId && snapshot && <ChannelActivityList entries={data.activity ?? []} channel={channel} />}</div>}
+        <ChatWorkspace key={conversationId ?? 'main'} id={conversationId} channel={channel} visible={panel === 'activity'} settings={settings ?? null} readOnly={examples} onConversation={refresh} />
+        {!conversationId && snapshot && <ChannelActivityList entries={data.activity ?? []} channel={channel} readOnly={examples} />}</div>}
       {!snapshot && !error && <p className="chat-status" role="status"><LoaderCircle size={14} className="spin" />读取集群状态</p>}
     </aside></div>
-    {resource && <ResourceDialog resource={resource} channel={channel} settings={settings} close={() => setResource(null)} />}
+    {resource && <ResourceDialog resource={resource} channel={examples ? undefined : channel} settings={settings} close={() => setResource(null)} />}
   </div>;
 }
