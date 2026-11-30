@@ -242,7 +242,7 @@
 .channel-entry-links { flex-wrap: wrap; margin-top: 9px; }
 .channel-entry-links a { display: inline-flex; align-items: center; gap: 3px; color: #176548; font-size: 12px; }
 .channel-back { margin: 10px 14px 0; }
-.channel-dialog { width: min(460px, 42vw); margin: 0; padding: 0; border: 0; border-radius: 0; color: #243a2d; background: transparent; box-shadow: none; }
+.channel-dialog { width: min(460px, 42vw); margin: 0; padding: 0; border: 0; border-radius: 0; color: #243a2d; background: #fbfdfb; box-shadow: none; }
 .channel-dialog form, .channel-dialog label, .channel-facts { display: grid; gap: 8px; }
 .channel-dialog form { gap: 15px; }
 .channel-dialog header, .channel-dialog footer, .channel-facts > div { display: flex; align-items: center; gap: 8px; }
@@ -254,7 +254,7 @@
 .channel-facts code { overflow-wrap: anywhere; min-width: 0; }
 .channel-dialog footer { justify-content: flex-end; }
 .channel-dialog footer .text-link { margin-right: auto; }
-.resource-dialog { width: min(560px, 44vw); max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; color: #20382b; background: transparent; box-shadow: none; }
+.resource-dialog { width: min(560px, 44vw); max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; color: #20382b; background: #fbfdfb; box-shadow: none; }
 .resource-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 19px 13px; border-bottom: 1px solid #e1ebe4; }
 .resource-dialog-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .resource-dialog-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 10px; color: #187157; background: #e3f3e9; }
