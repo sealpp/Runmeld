@@ -1,7 +1,10 @@
 import type { ContextReference } from '../core/ports.ts';
 
-export const MANAGED_RESOURCE_KINDS = ['tools', 'mcp', 'skills', 'agents', 'memory'] as const;
+export const MANAGED_RESOURCE_KINDS = ['tools', 'mcp', 'skills', 'agents', 'memory', 'web-guidance'] as const;
 export type ManagedResourceKind = (typeof MANAGED_RESOURCE_KINDS)[number];
+
+export const RESOURCE_SCOPES = ['shared', 'channel', 'project'] as const;
+export type ResourceScope = (typeof RESOURCE_SCOPES)[number];
 
 export interface ManagedResource {
   id: string;
@@ -10,6 +13,15 @@ export interface ManagedResource {
   description: string;
   locator: string;
   enabled: boolean;
+  source?: string;
+  version?: string;
+  commit?: string;
+  license?: string;
+  scope?: ResourceScope;
+  capabilities?: string[];
+  contentHash?: string;
+  verifiedAt?: string;
+  indexedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -9,6 +9,10 @@ export function workState(item: ClusterItem): { group: WorkGroup; label: string;
   if (item.kind === 'request') {
     if (item.status === 'PLANNING') return { group: 'active', label: '规划中', tone: 'live' };
     if (item.status === 'CLARIFY') return { group: 'attention', label: '待澄清', tone: 'warning' };
+    if (item.status === 'RETRY_WAIT') return { group: 'attention', label: '待重试', tone: 'warning' };
+    if (item.status === 'REJECTED') return { group: 'attention', label: '未处理', tone: 'danger' };
+    if (item.status === 'IGNORED') return { group: 'ended', label: '已忽略', tone: 'neutral' };
+    if (item.status === 'ACCEPTED') return { group: 'ended', label: '已接收', tone: 'neutral' };
     return { group: item.status === 'FAILED' ? 'attention' : 'ended', ...statusView(item.status) };
   }
   if (item.status === 'PAUSED' || item.status === 'PAUSE_REQUESTED' || item.status === 'WAITING_INPUT' || item.status === 'WAITING_REVIEW') {

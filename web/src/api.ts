@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
-import type { TaskRecord } from '../../src/core/types.ts';
+import type { TaskRecord, WebPlatformPolicy } from '../../src/core/types.ts';
 import type { ClusterSnapshot } from '../../src/shared/cluster.ts';
 import type { ManagedResource, ManagedResourceKind, ProjectResource, ResourceSnapshot } from '../../src/shared/resources.ts';
 import type { AttachmentRef, ChannelDetails, ChannelSummary, ChatMode, ConversationSummary, ConversationView, CreatedRun, DashboardRun, DemoScenario, ModelConnection, ModelRole, ProviderSettings, ProviderSettingsInput, UpstreamConnection } from '../../src/shared/dashboard.ts';
@@ -119,8 +119,14 @@ export function listResources(signal?: AbortSignal): Promise<ResourceSnapshot> {
   return request('/resources', { signal });
 }
 
-export function listProjectResources(channelId: string, signal?: AbortSignal): Promise<{ resources: ProjectResource[] }> {
+export function listProjectResources(channelId: string, signal?: AbortSignal): Promise<{ resources: ProjectResource[]; policy: WebPlatformPolicy }> {
   return request(`/channels/${encodeURIComponent(channelId)}/resources`, { signal });
+}
+
+export function saveProjectPolicy(channelId: string, policy: WebPlatformPolicy): Promise<{ policy: WebPlatformPolicy }> {
+  return request(`/channels/${encodeURIComponent(channelId)}/policy`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(policy),
+  });
 }
 
 export function addResource(kind: ManagedResourceKind, input: Pick<ManagedResource, 'name' | 'description' | 'locator' | 'enabled'>): Promise<ManagedResource> {
@@ -158,6 +164,11 @@ export function sendMessage(prompt: string, mode: ChatMode, conversationId?: str
 export function cancelConversation(id: string, channelId?: string): Promise<ConversationView> {
   const query = channelId ? `?channelId=${encodeURIComponent(channelId)}` : '';
   return request(`/conversations/${encodeURIComponent(id)}/cancel${query}`, { method: 'POST' });
+}
+
+export function retryConversation(id: string, channelId?: string): Promise<ConversationView> {
+  const query = channelId ? `?channelId=${encodeURIComponent(channelId)}` : '';
+  return request(`/conversations/${encodeURIComponent(id)}/retry${query}`, { method: 'POST' });
 }
 
 export function errorText(error: unknown): string {

@@ -1,4 +1,4 @@
-import { Archive, BookOpen, Bot, Brain, Cpu, FolderCode, Layers, LogIn, Network, Plug, Workflow, Wrench } from 'lucide-react';
+import { Archive, BookOpen, Bot, Brain, Cpu, FolderCode, Globe2, Layers, LogIn, Network, Plug, Workflow, Wrench } from 'lucide-react';
 import type { ExecutionResource } from '../../src/core/resources.ts';
 import type { Module } from './architecture-layout.ts';
 
@@ -18,4 +18,5 @@ export const RESOURCES = {
   skills: { icon: BookOpen, label: 'Skill 库', available: true, kind: 'library' },
   agents: { icon: Bot, label: 'Agent 配置', available: true, kind: 'library' },
   memory: { icon: Brain, label: '记忆库', available: true, kind: 'storage' },
+  'web-guidance': { icon: Globe2, label: 'Web 指南', available: true, kind: 'library' },
 } as const satisfies Record<ExecutionResource, object>;

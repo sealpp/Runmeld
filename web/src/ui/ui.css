@@ -1,11 +1,14 @@
-.side-panel-overlay { position: fixed; inset: 0; z-index: 40; background: transparent; }
-.side-panel { position: fixed; z-index: 41; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: min(520px, 42vw); min-width: 360px; max-width: 100vw; overflow: hidden; border-left: 1px solid #c5d8ca; color: #20382b; background: #fbfdfb; box-shadow: -18px 0 48px #173a2824; outline: none; animation: side-panel-in .2s ease-out both; }
-.side-panel[data-state="closed"] { animation: side-panel-out .16s ease-in both; }
-.side-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex: none; padding: 17px 19px 14px; border-bottom: 1px solid #e1ebe4; }
-.side-panel-title { margin: 0; font-size: 19px; font-weight: 700; }
-.side-panel-kicker { margin-top: 3px; color: #4b8068; font: 10px var(--mono); letter-spacing: .08em; }
-.side-panel-body { min-height: 0; overflow: auto; padding: 0 19px 20px; scrollbar-width: thin; }
-@keyframes side-panel-in { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: translateX(0); } }
-@keyframes side-panel-out { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(22px); } }
-@media (prefers-reduced-motion: reduce) { .side-panel, .side-panel[data-state="closed"] { animation: none; } }
-@media (max-width: 720px) { .side-panel { width: 100vw; min-width: 0; } }
+.workspace-dialog-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(18, 39, 29, .32); animation: workspace-dialog-overlay-in .18s ease-out both; }
+.workspace-dialog-overlay[data-state="closed"] { animation: workspace-dialog-overlay-out .14s ease-in both; }
+.workspace-dialog { --dialog-width: 760px; position: fixed; z-index: 41; top: 50%; left: 50%; display: flex; flex-direction: column; width: min(var(--dialog-width), calc(100vw - 96px)); max-height: min(780px, calc(100vh - 72px)); overflow: hidden; transform: translate(-50%, -50%); border: 1px solid #abc7b4; border-radius: 16px; color: #20382b; background: #fbfdfb; box-shadow: 0 28px 80px rgba(17, 43, 29, .28), 0 4px 16px rgba(17, 43, 29, .12); outline: none; animation: workspace-dialog-in .22s cubic-bezier(.22, .8, .24, 1) both; }
+.workspace-dialog[data-state="closed"] { animation: workspace-dialog-out .16s ease-in both; }
+.workspace-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex: none; padding: 17px 19px 14px; border-bottom: 1px solid #dce9df; background: #f7fbf8; }
+.workspace-dialog-title { margin: 0; font-size: 19px; font-weight: 700; }
+.workspace-dialog-kicker { margin-top: 3px; color: #4b8068; font: 10px var(--mono); letter-spacing: .08em; }
+.workspace-dialog-body { min-height: 0; overflow: auto; padding: 0 19px 20px; scrollbar-width: thin; }
+@keyframes workspace-dialog-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes workspace-dialog-overlay-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes workspace-dialog-in { from { opacity: 0; transform: translate(-50%, -47%) scale(.97); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes workspace-dialog-out { from { opacity: 1; transform: translate(-50%, -50%) scale(1); } to { opacity: 0; transform: translate(-50%, -47%) scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .workspace-dialog, .workspace-dialog[data-state="closed"], .workspace-dialog-overlay, .workspace-dialog-overlay[data-state="closed"] { animation: none; } }
+@media (max-width: 720px) { .workspace-dialog { width: calc(100vw - 28px); max-height: calc(100vh - 28px); } }

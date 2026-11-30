@@ -221,10 +221,31 @@ details[open] > summary .details-chevron { transform: rotate(180deg); }
 .artifact { display: flex; align-items: flex-start; gap: 5px; margin-top: 7px; color: #466a59; }
 .artifact svg { flex: none; }
 
+@supports (scrollbar-gutter: stable) {
+  .workspace-dialog-body, .cluster-queue, .event-list { scrollbar-gutter: stable; }
+}
+
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid CanvasText; outline-offset: 3px; }
+  .panel, .workspace-dialog, .cluster-node, .cluster-row { border-color: CanvasText; }
+  .cluster-edge { stroke: CanvasText; }
+}
+
+@media (prefers-contrast: more) {
+  :root { --muted: #345345; }
+  .panel, .workspace-dialog { border-width: 2px; }
+  .status-badge, .mode-chip { outline: 1px solid currentColor; }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: light; }
+}
+
 @keyframes rotation { to { transform: rotate(360deg); } }
 .spin { animation: rotation 1s linear infinite; }
 @media (prefers-reduced-motion: no-preference) {
-  [data-motion="on"] .status-icon[data-status="RUNNING"] > svg { animation: rotation 1.15s linear infinite; }
+  [data-motion="on"] .status-icon[data-status="RUNNING"] > svg,
+  [data-motion="on"] .status-icon[data-status="VERIFYING"] > svg { animation: rotation 1.15s linear infinite; }
 }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 

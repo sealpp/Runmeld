@@ -49,6 +49,15 @@
 .assistant-message { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
 .chat-status { display: flex; align-items: center; gap: 7px; color: var(--tone-fg, var(--muted)); line-height: 1.6; }
 .chat-status svg { flex-shrink: 0; }
+.request-failure { display: grid; justify-items: start; gap: 8px; }
+.request-retry { min-height: 30px; padding: 4px 9px; font-size: 12px; }
+.planner-attempts { margin-top: 8px; color: var(--muted); font-size: 11px; }
+.planner-attempts summary { cursor: pointer; color: #3e6754; }
+.planner-attempts ul { display: grid; gap: 4px; margin-top: 6px; padding: 0; list-style: none; }
+.planner-attempts li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 7px; border: 1px solid #e4ece6; border-radius: 5px; background: #f8fbf9; }
+.planner-attempts li span { color: #3b7659; font-weight: 650; }
+.planner-attempts li code { color: #557064; }
+.planner-attempts li small { flex-basis: 100%; color: #7d5146; overflow-wrap: anywhere; }
 .run-receipt { width: fit-content; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 11px; padding: 7px 9px; border-radius: 7px; border: 1px solid #dbe7df; background: #f9fcfa; color: #265b46; font-weight: 600; font-size: 12px; }
 .run-receipt:hover { background: #eaf6ef; }
 .run-receipt small { font-size: 11px; color: var(--muted); font-weight: 450; }
@@ -128,7 +137,7 @@
 .model-picker-trigger { display: flex; justify-content: space-between; align-items: center; gap: 7px; width: 100%; min-height: 38px; padding: 7px 9px; border: 1px solid #b6c8bc; border-radius: 7px; background: var(--surface); color: var(--ink); text-align: left; font-size: 13px; }
 .model-picker-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-picker-trigger > svg, .model-picker-option > svg { flex: none; }
-.model-picker-dialog { width: min(458px, 42vw); }
+.model-picker-dialog { --dialog-width: 560px; }
 .model-picker-dialog h3 { margin: 0; font-size: 16px; font-weight: 670; }
 .model-picker-dialog > p { margin: 6px 0 9px; overflow-wrap: anywhere; font-size: 13px; }
 .model-picker-dialog > p.catalog-error { color: #8d332e; }

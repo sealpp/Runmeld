@@ -1,10 +1,12 @@
-import { Archive, BookOpen, Bot, Check, Cpu, Database, FileCode2, FolderCode, LoaderCircle, Plug, Plus, Trash2, Wrench } from 'lucide-react';
+import { Archive, BookOpen, Bot, Check, Cpu, Database, FileCode2, FolderCode, Globe2, LoaderCircle, Plug, Plus, Trash2, Wrench } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { WEB_BASELINE_TARGETS, WEB_BROWSERS } from '../../src/core/types.ts';
+import type { WebPlatformPolicy } from '../../src/core/types.ts';
 import type { ChannelSummary, ProviderSettings } from '../../src/shared/dashboard.ts';
 import type { ManagedResource, ManagedResourceKind, ProjectResource, ResourceSnapshot } from '../../src/shared/resources.ts';
-import { addResource, errorText, listProjectResources, listResources, removeResource } from './api.ts';
-import { SidePanel } from './ui/side-panel.tsx';
+import { addResource, errorText, listProjectResources, listResources, removeResource, saveProjectPolicy } from './api.ts';
+import { WorkspaceDialog } from './ui/workspace-dialog.tsx';
 
 type ResourceKey = 'workspace' | 'models' | ManagedResourceKind;
 const RESOURCE_META: Record<ResourceKey, { label: string; icon: typeof Database; description: string }> = {
@@ -15,6 +17,7 @@ const RESOURCE_META: Record<ResourceKey, { label: string; icon: typeof Database;
   skills: { label: 'Skill 库', icon: BookOpen, description: '可复用的提示、流程和技能包。' },
   agents: { label: 'Agent 配置', icon: Bot, description: '执行适配器和 Agent 运行配置。' },
   memory: { label: '记忆库', icon: Archive, description: '跨任务可复用的长期记忆登记项。' },
+  'web-guidance': { label: 'Web 指南', icon: Globe2, description: '按需加载的 Web 平台实践和兼容性建议。' },
 };
 
 export function ResourceDialog({ resource, channel, settings, close }: {
@@ -22,6 +25,7 @@ export function ResourceDialog({ resource, channel, settings, close }: {
 }) {
   const [catalog, setCatalog] = useState<ResourceSnapshot | null>(null);
   const [projectResources, setProjectResources] = useState<ProjectResource[]>([]);
+  const [projectPolicy, setProjectPolicy] = useState<WebPlatformPolicy | null>(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -29,7 +33,7 @@ export function ResourceDialog({ resource, channel, settings, close }: {
   useEffect(() => {
     const controller = new AbortController();
     void listResources(controller.signal).then(setCatalog).catch((failure) => { if (!controller.signal.aborted) setError(errorText(failure)); });
-    if (channel) void listProjectResources(channel.id, controller.signal).then(({ resources }) => setProjectResources(resources)).catch((failure) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    if (channel) void listProjectResources(channel.id, controller.signal).then(({ resources, policy }) => { setProjectResources(resources); setProjectPolicy(policy); }).catch((failure) => { if (!controller.signal.aborted) setError(errorText(failure)); });
     return () => { controller.abort(); };
   }, [channel, resource]);
 
@@ -44,17 +48,36 @@ export function ResourceDialog({ resource, channel, settings, close }: {
   }
 
   const Icon = meta.icon;
-  return <SidePanel open onOpenChange={(open) => { if (!open) close(); }} title={meta.label} kicker="RESOURCE REGISTRY" className="resource-dialog">
+  return <WorkspaceDialog open onOpenChange={(open) => { if (!open) close(); }} title={meta.label} kicker="RESOURCE REGISTRY" className="resource-dialog">
     <div className="resource-dialog-title"><span className="resource-dialog-icon"><Icon size={19} /></span><span className="resource-dialog-description">{meta.description}</span></div>
     {error && <p className="notice notice-danger" role="alert">{error}</p>}
-    {resource === 'workspace' && <WorkspacePanel channel={channel} resources={projectResources} />}
+    {resource === 'workspace' && <WorkspacePanel channel={channel} resources={projectResources} policy={projectPolicy} />}
     {resource === 'models' && <ModelsPanel settings={settings} />}
     {resource !== 'workspace' && resource !== 'models' && <ManagedPanel kind={resource} catalog={catalog} projectResources={projectResources} editing={editing} setEditing={setEditing} onSaved={onSaved} remove={remove} saving={saving} setSaving={setSaving} />}
-  </SidePanel>;
+  </WorkspaceDialog>;
 }
 
-function WorkspacePanel({ channel, resources }: { channel?: ChannelSummary; resources: ProjectResource[] }) {
+function WorkspacePanel({ channel, resources, policy }: { channel?: ChannelSummary; resources: ProjectResource[]; policy: WebPlatformPolicy | null }) {
+  const [draft, setDraft] = useState<WebPlatformPolicy | null>(policy);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => setDraft(policy), [policy]);
+  async function save() {
+    if (!channel || !draft || saving) return;
+    setSaving(true); setError('');
+    try { const result = await saveProjectPolicy(channel.id, draft); setDraft(result.policy); setEditing(false); }
+    catch (failure) { setError(errorText(failure)); }
+    finally { setSaving(false); }
+  }
+  function toggleBrowser(browser: WebPlatformPolicy['browsers'][number]) {
+    if (!draft) return;
+    const browsers = draft.browsers.includes(browser) ? draft.browsers.filter((item) => item !== browser) : [...draft.browsers, browser];
+    if (browsers.length) setDraft({ ...draft, browsers });
+  }
   return <div className="resource-panel-content"><div className="resource-scope-card"><FolderCode size={16} /><div><strong>{channel ? `data/projects/${channel.project.id}` : '整个工作区'}</strong><small>{channel ? '频道项目边界' : '请从项目频道查看项目资源'}</small></div></div>
+    {draft && <div className="resource-policy-card"><div className="resource-scope-card"><Globe2 size={16} /><div><strong>Baseline · {draft.baseline}</strong><small>{draft.browsers.join(' · ')} · {draft.allowOriginTrials || draft.allowVolatileFeatures ? '允许实验能力' : '稳定能力优先'}</small></div><button type="button" className="resource-policy-edit" onClick={() => setEditing(!editing)}>{editing ? '收起' : '编辑'}</button></div>
+      {editing && <div className="resource-policy-form"><label>目标 Baseline<select value={draft.baseline} onChange={(event) => setDraft({ ...draft, baseline: event.target.value as WebPlatformPolicy['baseline'] })}>{WEB_BASELINE_TARGETS.map((target) => <option key={target} value={target}>{target}</option>)}</select></label><div className="resource-policy-options"><span>浏览器</span>{WEB_BROWSERS.map((browser) => <label key={browser}><input type="checkbox" checked={draft.browsers.includes(browser)} onChange={() => toggleBrowser(browser)} />{browser}</label>)}</div><label><input type="checkbox" checked={draft.allowOriginTrials} onChange={(event) => setDraft({ ...draft, allowOriginTrials: event.target.checked })} />允许 Origin Trial</label><label><input type="checkbox" checked={draft.allowVolatileFeatures} onChange={(event) => setDraft({ ...draft, allowVolatileFeatures: event.target.checked })} />允许 volatile feature</label>{error && <p className="notice notice-danger" role="alert">{error}</p>}<button type="button" className="button button-primary" disabled={saving} onClick={() => void save()}>{saving ? <LoaderCircle size={14} className="spin" /> : <Check size={14} />}保存策略</button></div>}</div>}
     {resources.length ? <ul className="resource-file-list">{resources.map((entry) => <li key={entry.path}><FileCode2 size={14} /><span><strong>{entry.path}</strong><small>{entry.kind === 'instruction' ? '目录指令' : entry.kind === 'skill' ? '项目 Skill' : entry.kind === 'memory' ? '项目经验' : '项目资料'}</small></span><code>{entry.sha256.slice(0, 8)}</code></li>)}</ul>
       : <div className="resource-empty"><Database size={20} /><span>当前项目还没有可索引的上下文资料。</span></div>}
     <p className="resource-footnote">项目内的 `AGENTS.md` 和 `.agents/` 属于项目本身，会随项目版本变化。</p>
@@ -96,11 +119,11 @@ function ResourceEntryForm({ kind, saving, setSaving, onSaved, cancel }: { kind:
     catch (failure) { setError(errorText(failure)); }
     finally { setSaving(false); }
   }
-  const placeholder = kind === 'mcp' ? 'http://127.0.0.1:3000/mcp' : kind === 'memory' ? 'data/memory/architecture.md' : '.agents/skills/check-room';
+  const placeholder = kind === 'mcp' ? 'http://127.0.0.1:3000/mcp' : kind === 'memory' ? 'data/memory/architecture.md' : kind === 'web-guidance' ? 'modern-web-guidance 或 refs/modern-web-guidance-src' : '.agents/skills/check-room';
   return <div className="resource-entry-form"><label>名称<input value={name} autoFocus maxLength={120} placeholder="例如：项目回归检查" onChange={(event) => setName(event.target.value)} /></label><label>说明<input value={description} maxLength={500} placeholder="这个资源用于什么？" onChange={(event) => setDescription(event.target.value)} /></label><label>位置或入口<input value={locator} maxLength={1024} placeholder={placeholder} onChange={(event) => setLocator(event.target.value)} /></label>{error && <p className="notice notice-danger" role="alert">{error}</p>}<div><button type="button" className="button button-secondary" onClick={cancel}>取消</button><button type="button" className="button button-primary" disabled={!name.trim() || saving} onClick={() => void save()}>{saving ? <LoaderCircle size={14} className="spin" /> : <Check size={14} />}保存登记</button></div></div>;
 }
 
 function IconForKind({ kind }: { kind: ManagedResourceKind }) {
-  const Icon = kind === 'mcp' ? Plug : kind === 'skills' ? BookOpen : kind === 'agents' ? Bot : kind === 'memory' ? Archive : Wrench;
+  const Icon = kind === 'mcp' ? Plug : kind === 'skills' ? BookOpen : kind === 'agents' ? Bot : kind === 'memory' ? Archive : kind === 'web-guidance' ? Globe2 : Wrench;
   return <Icon size={15} />;
 }

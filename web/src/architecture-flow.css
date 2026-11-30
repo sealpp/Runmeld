@@ -88,7 +88,7 @@
 .flow-context-open:hover { background: #e6eef5; }
 .flow-context-open svg { flex: none; }
 .flow-context-open > svg:last-child { margin-left: auto; }
-.flow-ticket-inspector { width: min(520px, 42vw); }
+.flow-ticket-inspector { --dialog-width: 680px; }
 .flow-ticket-inspector > p { margin: 6px 0 12px; color: var(--muted); overflow-wrap: anywhere; }
 .flow-context-ticket { padding: 8px; border-top: 1px solid #e2eae5; font-size: 13px; }
 .flow-context-ticket > span { overflow-wrap: anywhere; }

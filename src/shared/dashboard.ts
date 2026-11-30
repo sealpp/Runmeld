@@ -1,4 +1,4 @@
-import type { AttemptRecord, AttachmentRef as CoreAttachmentRef, ProjectBinding, RequestMode, RouteDecision, TaskRecord, TaskSnapshot } from '../core/types.ts';
+import type { AttemptRecord, AttachmentRef as CoreAttachmentRef, ProjectBinding, RequestMode, RequestStatus, RouteDecision, TaskRecord, TaskSnapshot } from '../core/types.ts';
 
 export const LOCAL_MEMBER_ID = 'member-local';
 
@@ -62,6 +62,19 @@ export type ChatMode = 'auto' | 'content' | 'code';
 export type AttachmentRef = CoreAttachmentRef;
 export type InputAttachment = AttachmentRef;
 
+export type PlannerAttemptStatus = 'RUNNING' | 'SUCCEEDED' | 'FAILED_RETRYABLE' | 'FAILED_PERMANENT' | 'CANCELLED';
+export interface PlannerAttempt {
+  id: string;
+  attemptNo: number;
+  model: string;
+  status: PlannerAttemptStatus;
+  startedAt: string;
+  endedAt?: string;
+  errorCode?: string;
+  errorClass?: 'transient' | 'permanent' | 'cancelled';
+  errorSummary?: string;
+}
+
 export interface ChatTurn {
   id: string;
   requestId: string;
@@ -76,9 +89,11 @@ export interface ChatTurn {
   attachments?: InputAttachment[];
   project?: ProjectBinding;
   createdAt: string;
+  requestStatus?: RequestStatus;
+  plannerAttempts?: PlannerAttempt[];
   planner?: { model: string; reportedModel?: string; totalTokens: number | null };
   route?: RouteDecision;
-  reply?: { kind: 'clarify' | 'error' | 'cancelled'; text: string };
+  reply?: { kind: 'clarify' | 'error' | 'cancelled'; text: string; retryable?: boolean; errorCode?: string; attemptId?: string };
 }
 
 export interface Conversation {

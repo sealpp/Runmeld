@@ -1,4 +1,4 @@
-import { Activity, ArrowDownToLine, ArrowLeft, Ban, Bot, CheckCheck, CircleAlert, CircleCheck, CornerUpRight, Focus, FolderCode, GitBranch, Hash, Inbox, Layers, ListChecks, LoaderCircle, MessageCircle, Radio, ScanLine, Settings2, Workflow, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, ArrowLeft, Ban, Bot, CheckCheck, CircleAlert, CircleCheck, CornerUpRight, Focus, FolderCode, GitBranch, Hash, Inbox, Layers, ListChecks, LoaderCircle, MessageCircle, Radio, RotateCcw, ScanLine, Settings2, Workflow, X } from 'lucide-react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -27,6 +27,10 @@ function workIcon(item: ClusterItem) {
   if (item.kind === 'request') {
     if (item.status === 'PLANNING') return LoaderCircle;
     if (item.status === 'CLARIFY') return CircleAlert;
+    if (item.status === 'RETRY_WAIT') return RotateCcw;
+    if (item.status === 'REJECTED') return X;
+    if (item.status === 'IGNORED') return Ban;
+    if (item.status === 'ACCEPTED') return CircleCheck;
     if (item.status === 'FAILED') return X;
     if (item.status === 'CANCELLED') return Ban;
     return CircleCheck;
@@ -48,7 +52,7 @@ function Queue({ items, focus, selected, ready, channels }: { items: ClusterItem
       const state = workState(item);
       return <li key={item.id}><button type="button" className={`cluster-row tone-${state.tone}`} aria-pressed={selected === item.id}
         onClick={() => focus(item.id)} title={item.goal}>
-        {(() => { const Icon = workIcon(item); return <span className={`cluster-status-glyph${state.group === 'active' ? ' is-live' : ''}`} role="img" aria-label={state.label} title={state.label}><Icon size={15} /></span>; })()}<span className="cluster-row-main"><strong>{item.goal}</strong>
+        {(() => { const Icon = workIcon(item); const spinning = item.kind === 'request' ? item.status === 'PLANNING' : item.status === 'RUNNING'; return <span className={`cluster-status-glyph${state.group === 'active' ? ' is-live' : ''}${spinning ? ' is-spinning' : ''}`} role="img" aria-label={state.label} title={state.label}><Icon size={15} /></span>; })()}<span className="cluster-row-main"><strong>{item.goal}</strong>
           <small><span>{item.kind === 'task' ? `${item.tickets.completed}/${item.tickets.total} 票` : '入口请求'}</span>
             {item.channelId && channels && <span className="queue-channel"># {channels.find(({ id }) => id === item.channelId)?.name ?? item.projectId}</span>}<code style={{ color: taskColor(item.id) }}>#{item.id.slice(-6)}</code></small>
         </span><Focus size={13} className="row-focus" /></button></li>;

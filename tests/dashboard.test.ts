@@ -126,7 +126,7 @@ describe('project channels', () => {
     await expect(api(`/conversations/${chat.id}?channelId=${second.id}`)).rejects.toThrow('另一个频道');
     await post(first.id, '写给社区读者', chat.id);
     const delivered = await waitForTurn(chat.id);
-    expect((await scoped(first)).activity).toMatchObject([{ taskId: delivered.id, status: 'COMPLETED' }, { id: clarification.id, latest: false, status: 'ANSWERED' }]);
+    expect((await scoped(first)).activity).toMatchObject([{ taskId: delivered.id, status: 'ACCEPTED', taskStatus: 'COMPLETED' }, { id: clarification.id, latest: false, status: 'ANSWERED' }]);
     const download = await dashboard.app.request(`http://127.0.0.1/api/tasks/${delivered.id}/download`);
     expect(await download.text()).toContain('街区读书会');
     await api(`/channels/${first.id}`, { name: '社区活动', description: '活动页和报名', archived: true }, 'PUT');
@@ -211,6 +211,11 @@ describe('resource registry', () => {
       expect.objectContaining({ path: '.agents/experience/lesson.md', kind: 'memory', scope: 'project' }),
       expect.objectContaining({ path: '.agents/skills/review/SKILL.md', kind: 'skill', scope: 'project' }),
     ]));
+    expect((await api<{ policy: { baseline: string; allowOriginTrials: boolean } }>(`/channels/${channel.id}/policy`)).policy)
+      .toMatchObject({ baseline: 'widely', allowOriginTrials: false });
+    expect((await api<{ policy: { baseline: string } }>(`/channels/${channel.id}/policy`, {
+      baseline: 'newly', browsers: ['chrome'], allowOriginTrials: false, allowVolatileFeatures: false,
+    }, 'PUT')).policy.baseline).toBe('newly');
     const before = await api<{ entries: { memory: unknown[] } }>('/resources');
     expect(before.entries.memory).toHaveLength(0);
     const created = await api<{ id: string; kind: string; locator: string }>('/resources/memory', {
@@ -225,6 +230,11 @@ describe('resource registry', () => {
     const removed = await dashboard.app.request(`http://127.0.0.1/api/resources/memory/${created.id}`, { method: 'DELETE' });
     expect(removed.status).toBe(204);
     expect((await api<{ entries: { memory: unknown[] } }>('/resources')).entries.memory).toHaveLength(0);
+    const guidance = await api<{ kind: string; source: string; scope: string }>('/resources/web-guidance', {
+      name: '本地 Web 指南', description: '按需读取 Web 平台实践', locator: 'refs/modern-web-guidance-src', enabled: true,
+      source: 'modern-web-guidance', scope: 'shared', capabilities: ['search', 'retrieve'],
+    });
+    expect(guidance).toMatchObject({ kind: 'web-guidance', source: 'modern-web-guidance', scope: 'shared' });
   });
 });
 
@@ -310,6 +320,29 @@ describe('delivery workspace', () => {
     const run = await api<DashboardRun>(`/tasks/${turn.id}`);
     expect(run.tickets.find(({ id }) => id === run.task.outputTicketId)?.spec.requiredCapabilities).toEqual(['code']);
     expect(run.attempts[0]?.profile.runtime?.adapter).toBe('codex');
+  }, 30_000);
+
+  it('keeps a transient planner failure retryable and reuses the same request', async () => {
+    await api('/settings', { ...gateway.config, baseUrl: 'http://127.0.0.1:1/chat/v1' }, 'PUT');
+    const conversation = await send('规划一篇短文');
+    const failed = await vi.waitFor(async () => {
+      const view = await api<ConversationView>(`/conversations/${conversation.id}`);
+      const turn = view.turns[0];
+      expect(turn?.reply).toMatchObject({ kind: 'error', retryable: true });
+      return turn!;
+    });
+    expect(failed.requestStatus).toBe('RETRY_WAIT');
+    expect(failed.plannerAttempts).toMatchObject([{ attemptNo: 1, status: 'FAILED_RETRYABLE' }]);
+
+    await api('/settings', gateway.config, 'PUT');
+    const retried = await api<ConversationView>(`/conversations/${conversation.id}/retry`, {}, 'POST');
+    expect(retried.turns[0]?.planning).toBe(true);
+    const completed = await waitForTurn(conversation.id);
+    expect(completed.task?.status).toBe('COMPLETED');
+    expect(completed.plannerAttempts).toMatchObject([
+      { attemptNo: 1, status: 'FAILED_RETRYABLE' },
+      { attemptNo: 2, status: 'SUCCEEDED' },
+    ]);
   }, 30_000);
 
   it('applies the upstream text deadline to each attempt and explains the failure in replay', async () => {

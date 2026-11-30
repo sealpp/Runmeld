@@ -1,6 +1,6 @@
 import { Check, ChevronDown, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { SidePanel } from './ui/side-panel.tsx';
+import { WorkspaceDialog } from './ui/workspace-dialog.tsx';
 
 export type ModelCatalog = { state: 'loading' } | { state: 'ready'; models: string[] } | { state: 'error'; message: string };
 
@@ -40,7 +40,7 @@ export function ModelPicker({ role, upstream, model, catalog, load, select }: {
       title={model || undefined} onClick={show}>
       <span>{model || '选择模型'}</span><ChevronDown size={15} />
     </button>
-    <SidePanel open={open} onOpenChange={setOpen} title={`选择 ${role} 模型`} kicker="MODEL REGISTRY" className="model-picker-dialog">
+    <WorkspaceDialog open={open} onOpenChange={setOpen} title={`选择 ${role} 模型`} kicker="MODEL REGISTRY" className="model-picker-dialog">
       <p>{upstream}</p>
       <input ref={search} type="search" aria-label="搜索模型或填写模型 ID" placeholder="搜索模型或填写模型 ID" value={query}
         maxLength={240} spellCheck={false} autoComplete="off" onChange={(event) => setQuery(event.target.value)}
@@ -64,6 +64,6 @@ export function ModelPicker({ role, upstream, model, catalog, load, select }: {
       {entered && !exact && <button className="button button-secondary model-picker-custom" type="button" onClick={() => choose(entered)}>
         使用模型 ID <span>{entered}</span>
       </button>}
-    </SidePanel>
+    </WorkspaceDialog>
   </div>;
 }

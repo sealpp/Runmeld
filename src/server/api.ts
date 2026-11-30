@@ -9,7 +9,7 @@ import { Controller } from '../core/controller.ts';
 import { errorMessage, LeaseBusyError, NotFoundError, RunmeldError } from '../core/errors.ts';
 import { ExecutionAssembler } from '../core/execution-assembler.ts';
 import { isTerminalTask } from '../core/state-machine.ts';
-import { AttachmentRefSchema, IdSchema, ProjectPathSchema } from '../core/types.ts';
+import { AttachmentRefSchema, IdSchema, ProjectPathSchema, WebPlatformPolicySchema } from '../core/types.ts';
 import { RuleDecisionEngine } from '../decision/rule.ts';
 import { DEMO_SCENARIOS, MODEL_ROLES } from '../shared/dashboard.ts';
 import type { DashboardRun } from '../shared/dashboard.ts';
@@ -27,6 +27,7 @@ import { MANAGED_RESOURCE_KINDS } from '../shared/resources.ts';
 import type { ManagedResourceKind } from '../shared/resources.ts';
 import type { ResourceStore } from './resources.ts';
 import { suggestChannel } from './channel-suggestion.ts';
+import { WebGuidanceProvider } from './web-guidance.ts';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const modelRole = z.enum(MODEL_ROLES);
@@ -47,6 +48,7 @@ const chatInput = z.strictObject({
 export function createDashboardApi(store: SqliteStore, settings: SettingsStore, files: ProjectFiles, resources: ResourceStore) {
   const api = new Hono();
   const channels = new ChannelRegistry(files, store);
+  const guidance = new WebGuidanceProvider(resources);
   const assembler = new ExecutionAssembler((task, ticket, base) => {
     if (!base) {
       const workspace = files.resolveWorkspace(task, ticket);
@@ -100,7 +102,7 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
     ).finally(() => runs.delete(taskId));
     runs.set(taskId, work);
   }
-  const requestThreads = new RequestThreads(store, controller, files, channels, start);
+  const requestThreads = new RequestThreads(store, controller, files, channels, start, guidance);
 
   api.use('*', async (context, next) => {
     const url = new URL(context.req.url);
@@ -128,7 +130,7 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
   api.post('/channels/suggest', bodyLimit({ maxSize: 16_384 }), async (context) => {
     const input = z.strictObject({ prompt: z.string().trim().min(1).max(8000) }).safeParse(await context.req.json().catch(() => null));
     if (!input.success) throw new RunmeldError('请先描述准备长期处理的事情。');
-    const signal = AbortSignal.any([context.req.raw.signal, AbortSignal.timeout(12_000)]);
+    const signal = AbortSignal.any([context.req.raw.signal, AbortSignal.timeout(5_000)]);
     return context.json(await suggestChannel(settings.read(), input.data.prompt, signal));
   });
   api.put('/channels/:id', bodyLimit({ maxSize: 4096 }), async (context) => {
@@ -159,7 +161,30 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
   });
   api.get('/channels/:id/resources', (context) => {
     const channel = channels.require(context.req.param('id'));
-    return context.json({ channel, resources: files.projectResourcesById(channel.project.id) });
+    const project = files.bindProject(channel.project.id);
+    return context.json({ channel, policy: project.webPlatformPolicy, resources: files.projectResources(project) });
+  });
+  api.get('/channels/:id/policy', (context) => {
+    const channel = channels.require(context.req.param('id'));
+    return context.json({ channel, policy: files.projectPolicy(channel.project.id) });
+  });
+  api.put('/channels/:id/policy', bodyLimit({ maxSize: 8_192 }), async (context) => {
+    const input = WebPlatformPolicySchema.safeParse(await context.req.json().catch(() => null));
+    if (!input.success) throw new RunmeldError('请检查 Web 平台基线、浏览器和实验特性策略。');
+    const channel = channels.require(context.req.param('id'));
+    return context.json({ channel, policy: files.saveProjectPolicy(channel.project.id, input.data) });
+  });
+  api.get('/channels/:id/context/search', (context) => {
+    const channel = channels.require(context.req.param('id'));
+    const query = context.req.query('q')?.trim();
+    if (!query) throw new RunmeldError('请输入要检索的项目上下文。');
+    const project = files.bindProject(channel.project.id);
+    return context.json({ query, results: files.searchProjectContext(project, query, 8) });
+  });
+  api.get('/resources/search', (context) => {
+    const query = context.req.query('q')?.trim();
+    if (!query) throw new RunmeldError('请输入要检索的共享记忆。');
+    return context.json({ query, results: resources.search(query) });
   });
   api.post('/uploads', bodyLimit({ maxSize: 100 * 1024 * 1024 + 16_384 }), async (context) => {
     const form = await context.req.raw.formData().catch(() => null);
@@ -216,6 +241,7 @@ export function createDashboardApi(store: SqliteStore, settings: SettingsStore, 
     return context.json(requestThreads.send(conversationId, prompt, mode, settings.read(), channelId, projectId, actorId, attachments), 202);
   });
   api.post('/conversations/:id/cancel', (context) => context.json(requestThreads.cancel(context.req.param('id'), context.req.query('channelId'))));
+  api.post('/conversations/:id/retry', (context) => context.json(requestThreads.retry(context.req.param('id'), settings.read(), context.req.query('channelId')), 202));
 
   api.get('/tasks/:id/download', (context) => {
     const state = store.inspect(context.req.param('id'));

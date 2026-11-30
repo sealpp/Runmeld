@@ -1,6 +1,6 @@
-import { Bot, CheckCircle2, ChevronRight, CircleAlert, CircleDashed, CirclePause, CornerUpLeft, Database, Focus, Layers, ListChecks, LoaderCircle, Maximize2, Minimize2, Radio, ScanSearch, Send, Ticket, Workflow, X } from 'lucide-react';
+import { Bot, CheckCircle2, ChevronRight, CircleAlert, CircleDashed, CirclePause, CornerUpLeft, Database, Focus, Layers, ListChecks, LoaderCircle, Maximize2, Minimize2, Radio, ScanSearch, Send, Ticket, Workflow } from 'lucide-react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { ClusterItem, ClusterTask } from '../../src/shared/cluster.ts';
@@ -13,6 +13,7 @@ import { MODULES, RESOURCES } from './flow-symbols.ts';
 import { FLOW_STAGES } from './replay.ts';
 import { EVENTS, clock } from './labels.ts';
 import { statusView } from './labels.ts';
+import { WorkspaceDialog } from './ui/workspace-dialog.tsx';
 
 const layout = CLUSTER_LAYOUT;
 const edges = [
@@ -24,18 +25,18 @@ const edges = [
   { key: 'executor:resources', path: resourcePath(layout, undefined, 'write'), returning: true },
 ];
 
-function NodeCount({ icon: Icon, value, label, tone = 'neutral', active = false }: {
-  icon: LucideIcon; value: number; label: string; tone?: string; active?: boolean;
+function NodeCount({ icon: Icon, value, label, tone = 'neutral', active = false, motion }: {
+  icon: LucideIcon; value: number; label: string; tone?: string; active?: boolean; motion?: 'spin' | 'pulse';
 }) {
-  return <span className={`cluster-node-stat tone-${tone}${active ? ' is-live' : ''}`} role="img" aria-label={`${label}: ${value}`} title={`${label}: ${value}`}>
+  return <span className={`cluster-node-stat tone-${tone}${active ? ' is-live' : ''}${motion ? ` motion-${motion}` : ''}`} role="img" aria-label={`${label}: ${value}`} title={`${label}: ${value}`}>
     <Icon size={16} aria-hidden="true" /><strong>{value}</strong>
   </span>;
 }
 
-function NodeState({ icon: Icon, label, tone = 'neutral', active = false }: {
-  icon: LucideIcon; label: string; tone?: string; active?: boolean;
+function NodeState({ icon: Icon, label, tone = 'neutral', active = false, spin = false }: {
+  icon: LucideIcon; label: string; tone?: string; active?: boolean; spin?: boolean;
 }) {
-  return <span className={`cluster-node-state tone-${tone}${active ? ' is-live' : ''}`} role="img" aria-label={label} title={label}>
+  return <span className={`cluster-node-state tone-${tone}${active ? ' is-live' : ''}${spin ? ' is-spinning' : ''}`} role="img" aria-label={label} title={label}>
     <Icon size={18} aria-hidden="true" />
   </span>;
 }
@@ -56,16 +57,15 @@ function workerIcon(status: 'ASSIGNED' | 'RUNNING') {
   return status === 'RUNNING' ? LoaderCircle : CirclePause;
 }
 
-function TaskContextPopover({ tasks, focus, focusId, close }: { tasks: ClusterTask[]; focus: (id: string) => void; focusId?: string; close: () => void }) {
+function TaskContextDialog({ tasks, focus, focusId, close }: { tasks: ClusterTask[]; focus: (id: string) => void; focusId?: string; close: () => void }) {
   const ordered = [...tasks].sort((left, right) => Number(right.id === focusId) - Number(left.id === focusId));
-  return <div id="cluster-task-context-popover" className="cluster-popover cluster-context-popover" role="dialog" aria-label="任务上下文详情">
-    <header><div><span className="cluster-popover-kicker">TASK CONTEXT</span><h3>任务上下文</h3></div><button type="button" className="icon-control" aria-label="关闭任务上下文" onClick={close}><X size={16} /></button></header>
-    {tasks.length ? <ul>{ordered.slice(0, 3).map((task) => {
+  return <WorkspaceDialog open onOpenChange={(open) => { if (!open) close(); }} title="任务上下文" kicker={`${tasks.length} 个任务 · TASK CONTEXT`} className="cluster-context-dialog">
+    {tasks.length ? <ul className="cluster-dialog-list">{ordered.slice(0, 3).map((task) => {
       const state = statusView(task.status, task.reason);
       const StateIcon = state.icon;
       return <li key={task.id} className={`task-context-entry${task.id === focusId ? ' is-focused' : ''}`}>
         <button type="button" className="task-context-heading" onClick={() => { focus(task.id); close(); }} title={task.goal}>
-          <span className={`task-context-state tone-${state.tone}`}><StateIcon size={15} className={task.runnerActive ? 'spin' : undefined} /></span>
+          <span className={`task-context-state tone-${state.tone}`}><StateIcon size={15} className={task.runnerActive && task.status === 'RUNNING' ? 'spin' : undefined} /></span>
           <span><strong>{task.goal}</strong><small>{task.tickets.completed}/{task.tickets.total} 张 Ticket · #{task.id.slice(-6)}</small></span><ChevronRight size={14} />
         </button>
         <div className="task-context-tickets">{task.ticketDetails.slice(0, 4).map((ticket) => {
@@ -75,9 +75,9 @@ function TaskContextPopover({ tasks, focus, focusId, close }: { tasks: ClusterTa
         })}{task.ticketDetails.length > 4 && <small className="task-context-more">还有 {task.ticketDetails.length - 4} 张 Ticket</small>}</div>
         {task.feedback && <p className="task-context-feedback"><CheckCircle2 size={13} />{task.feedback}</p>}
       </li>;
-    })}</ul> : <div className="cluster-popover-empty"><CircleDashed size={18} /><span>当前没有活跃任务</span></div>}
-    {tasks.length > 3 && <footer><span>当前显示 3 项</span><small>还有 {tasks.length - 3} 项任务，可从任务队列查看</small></footer>}
-  </div>;
+    })}</ul> : <div className="cluster-dialog-empty"><CircleDashed size={18} /><span>当前没有活跃任务</span></div>}
+    {tasks.length > 3 && <footer className="cluster-dialog-footer"><span>当前显示 3 项</span><small>还有 {tasks.length - 3} 项任务，可从任务队列查看</small></footer>}
+  </WorkspaceDialog>;
 }
 
 export function ClusterTopology({ view, focused, focus, connected, wide, toggleWidth, scope, onResource }: {
@@ -93,12 +93,6 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
   const poolBox = layout.execution;
   const [poolOpen, setPoolOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
-  useEffect(() => {
-    if (!poolOpen && !contextOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setPoolOpen(false); setContextOpen(false); } };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [poolOpen, contextOpen]);
   return <section className="panel cluster-topology" aria-label="共享架构">
     <header className="panel-header"><div className="panel-heading"><Workflow size={17} /><h2>共享架构</h2></div>
       <div className="cluster-map-actions">{focused ? <button className="scope-reset" type="button" onClick={() => focus(null)}><CornerUpLeft size={13} />清除高亮</button>
@@ -127,7 +121,7 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
           const { icon: Icon, kind } = MODULES[key];
           const lit = connected && (key === 'planner' && view.planning > 0 || [...activeEdges.keys()].some((edge) => edge.endsWith(`:${key}`)));
           return <Tile key={key} box={layout.modules[key]}>{key === 'context' ? <button type="button" className="cluster-node cluster-context-trigger" data-kind={kind} data-live={lit || undefined}
-            aria-expanded={contextOpen} aria-controls="cluster-task-context-popover" onClick={() => { setContextOpen((open) => !open); setPoolOpen(false); }}>
+            aria-expanded={contextOpen} onClick={() => { setContextOpen((open) => !open); setPoolOpen(false); }}>
             <span className="cluster-node-name"><Icon size={20} />{FLOW_STAGES[key]}</span>
             <span className="cluster-node-stats cluster-context-stats">
               <NodeCount icon={ListChecks} value={view.tasks.length} label="任务" tone={contextActive ? 'live' : 'neutral'} active={contextActive} />
@@ -136,12 +130,12 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
           </button> : <div className="cluster-node" data-kind={kind} data-live={lit || undefined}>
             <div className="cluster-node-name"><Icon size={20} />{FLOW_STAGES[key]}</div>
             {key === 'input' && <NodeState icon={connected ? Radio : CircleDashed} label={connected ? '入口在线' : '入口离线'} tone={connected ? 'success' : 'neutral'} active={connected} />}
-            {key === 'planner' && <NodeCount icon={view.planning > 0 ? LoaderCircle : CircleDashed} value={view.planning} label="规划中" tone={view.planning > 0 ? 'live' : 'neutral'} active={view.planning > 0} />}
+            {key === 'planner' && <NodeCount icon={view.planning > 0 ? LoaderCircle : CircleDashed} value={view.planning} label="规划中" tone={view.planning > 0 ? 'live' : 'neutral'} active={view.planning > 0} motion={view.planning > 0 ? 'spin' : undefined} />}
             {key === 'controller' && <span className="cluster-node-stats">
               <NodeCount icon={Send} value={view.ready} label="待派发 Ticket" tone={view.ready > 0 ? 'live' : 'neutral'} active={view.ready > 0} />
-              <NodeCount icon={ScanSearch} value={view.verifying} label="验收中 Ticket" tone={view.verifying > 0 ? 'live' : 'neutral'} active={view.verifying > 0} />
+              <NodeCount icon={ScanSearch} value={view.verifying} label="验收中 Ticket" tone={view.verifying > 0 ? 'live' : 'neutral'} active={view.verifying > 0} motion={view.verifying > 0 ? 'spin' : undefined} />
             </span>}
-            {key === 'assembler' && <NodeState icon={assemblyActive ? LoaderCircle : Layers} label={assemblyActive ? '执行配置组装中' : '执行配置待命'} tone={assemblyActive ? 'live' : 'neutral'} active={assemblyActive} />}
+            {key === 'assembler' && <NodeState icon={assemblyActive ? LoaderCircle : Layers} label={assemblyActive ? '执行配置组装中' : '执行配置待命'} tone={assemblyActive ? 'live' : 'neutral'} active={assemblyActive} spin={assemblyActive} />}
           </div>}</Tile>;
         })}
         <Tile box={layout.resourceArea}><div className="cluster-resources"><strong><Database size={19} />资源与存储</strong>
@@ -150,7 +144,7 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
             <Icon size={16} />{label}</button>)}</div>
         </div></Tile>
         <Tile box={poolBox}><div className="cluster-pool" data-live={connected && count > 0 || undefined}>
-          <ContextMenu.Root><ContextMenu.Trigger asChild><button type="button" className="cluster-pool-trigger" aria-expanded={poolOpen} aria-controls="cluster-worker-popover"
+          <ContextMenu.Root><ContextMenu.Trigger asChild><button type="button" className="cluster-pool-trigger" aria-expanded={poolOpen}
             onClick={() => setPoolOpen((open) => !open)}>
             <span className="cluster-pool-title"><Bot size={20} />执行器池</span><b>{count}</b>{count > 0 && <span className="cluster-pool-orbit" aria-hidden="true"><i /><i /><i /></span>}
           </button></ContextMenu.Trigger>
@@ -161,18 +155,17 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
           </p>
         </div></Tile>
       </svg>
-      {poolOpen && <div id="cluster-worker-popover" className="cluster-popover cluster-worker-popover" role="dialog" aria-label="活跃执行器">
-        <header><div><span className="cluster-popover-kicker">LIVE EXECUTION</span><h3>活跃执行器</h3></div><button type="button" className="icon-control" aria-label="关闭执行器面板" onClick={() => setPoolOpen(false)}><X size={16} /></button></header>
-        {count ? <ul>{view.workers.map((worker) => { const Icon = workerIcon(worker.status); return <li key={`${worker.taskId}:${worker.id}`}>
+      {poolOpen && <WorkspaceDialog open onOpenChange={(open) => { if (!open) setPoolOpen(false); }} title="活跃执行器" kicker={`${count} 个实例 · LIVE EXECUTION`} className="cluster-worker-dialog">
+        {count ? <ul className="cluster-dialog-list">{view.workers.map((worker) => { const Icon = workerIcon(worker.status); return <li key={`${worker.taskId}:${worker.id}`}>
           <button type="button" onClick={() => { focus(worker.taskId); setPoolOpen(false); }} title={`${worker.goal} · ${worker.objective} · ${worker.profile}`}>
-            <span className="cluster-popover-worker-icon" style={{ '--task-color': taskColor(worker.taskId) } as CSSProperties}><Icon size={15} className={worker.status === 'RUNNING' ? 'spin' : undefined} /></span>
-            <span className="cluster-popover-worker-copy"><strong>{worker.objective}</strong><small>{worker.goal}</small></span>
+            <span className="cluster-dialog-worker-icon" style={{ '--task-color': taskColor(worker.taskId) } as CSSProperties}><Icon size={15} className={worker.status === 'RUNNING' ? 'spin' : undefined} /></span>
+            <span className="cluster-dialog-worker-copy"><strong>{worker.objective}</strong><small>{worker.goal}</small></span>
             <code>#{worker.taskId.slice(-6)}</code><Focus size={14} />
           </button>
-        </li>; })}</ul> : <div className="cluster-popover-empty"><CircleAlert size={18} /><span>当前没有活跃执行器</span></div>}
-        <footer><span><LoaderCircle size={13} className="spin" />实时状态</span><small>每次状态更新都会重新计算</small></footer>
-      </div>}
-      {contextOpen && <TaskContextPopover tasks={view.tasks} focus={focus} focusId={focused?.id} close={() => setContextOpen(false)} />}
+        </li>; })}</ul> : <div className="cluster-dialog-empty"><CircleAlert size={18} /><span>当前没有活跃执行器</span></div>}
+        <footer className="cluster-dialog-footer"><span><LoaderCircle size={13} className="spin" />实时状态</span><small>每次状态更新都会重新计算</small></footer>
+      </WorkspaceDialog>}
+      {contextOpen && <TaskContextDialog tasks={view.tasks} focus={focus} focusId={focused?.id} close={() => setContextOpen(false)} />}
       </div>
     </div>
     <footer className="cluster-map-footer"><span><Radio size={14} />最近流转</span>{view.lastEvent

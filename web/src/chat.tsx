@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUp, Check, Copy, Download, FolderCode, LoaderCircle, Paperclip, Square, Trash2, Workflow } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, Copy, Download, FolderCode, LoaderCircle, Paperclip, RotateCcw, Square, Trash2, Workflow } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import Markdown from 'react-markdown';
@@ -6,11 +6,19 @@ import remarkGfm from 'remark-gfm';
 import { Link } from 'react-router-dom';
 import type { AttachmentRef, ChannelSummary, ConversationView, DashboardRun, ProviderSettings } from '../../src/shared/dashboard.ts';
 import { isTerminalTask } from '../../src/core/state-machine.ts';
-import { cancelConversation, downloadUrl, errorText, readConversation, sendMessage, uploadAttachment, useRun } from './api.ts';
+import { cancelConversation, downloadUrl, errorText, readConversation, retryConversation, sendMessage, uploadAttachment, useRun } from './api.ts';
 import { interruptionDetail, number, reasonText, statusView } from './labels.ts';
 
 function sleepingTask(turn: ConversationView['turns'][number] | undefined): boolean {
   return !!turn?.task && !isTerminalTask(turn.task.status) && turn.task.status !== 'BLOCKED';
+}
+
+function plannerAttemptLabel(status: NonNullable<ConversationView['turns'][number]['plannerAttempts']>[number]['status']) {
+  if (status === 'RUNNING') return '进行中';
+  if (status === 'SUCCEEDED') return '已完成';
+  if (status === 'FAILED_RETRYABLE') return '待重试';
+  if (status === 'FAILED_PERMANENT') return '不可重试';
+  return '已取消';
 }
 
 export function ChatWorkspace({ id, channel, visible, settings, readOnly, onConversation }: {
@@ -21,6 +29,7 @@ export function ChatWorkspace({ id, channel, visible, settings, readOnly, onConv
   const [attachments, setAttachments] = useState<AttachmentRef[]>([]);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -55,7 +64,7 @@ export function ChatWorkspace({ id, channel, visible, settings, readOnly, onConv
 
   const selectedMode = 'auto' as const;
   const working = Boolean(last?.planning) || (latestActive ?? sleepingTask(last));
-  const busy = sending || stopping || uploading || Boolean(id && !chat);
+  const busy = sending || retrying || stopping || uploading || Boolean(id && !chat);
   const setupNeeded = settings !== null && !settings.models.planner;
 
   async function addFiles(files: FileList | null) {
@@ -104,6 +113,21 @@ export function ChatWorkspace({ id, channel, visible, settings, readOnly, onConv
     }
   }
 
+  async function retry() {
+    if (!conversationId || busy) return;
+    setRetrying(true);
+    setError(null);
+    try {
+      const next = await retryConversation(conversationId, channel?.id);
+      onConversation();
+      setChat(next);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   return <section className={`chat-layout${conversationId ? ' has-conversation' : ''}`} aria-label="项目主线入口">
     {visible && conversationId && <div className="conversation activity-feed">
       <div className="activity-heading"><span>输入记录</span></div>
@@ -113,7 +137,16 @@ export function ChatWorkspace({ id, channel, visible, settings, readOnly, onConv
         <div className="user-message"><p>{turn.prompt}</p></div>
         {turn.attachments?.length ? <AttachmentList attachments={turn.attachments} /> : null}
         {turn.planning && <p className="chat-status" role="status"><LoaderCircle className="spin" size={17} />正在理解需求并制定任务计划</p>}
-        {turn.reply && <p className={turn.reply.kind === 'error' ? 'notice notice-danger' : 'assistant-message'}>{turn.reply.text}</p>}
+        {turn.reply && <div className={turn.reply.kind === 'error' ? 'request-failure' : undefined}>
+          <p className={turn.reply.kind === 'error' ? 'notice notice-danger' : 'assistant-message'}>{turn.reply.text}</p>
+          {turn.reply.retryable && turn.id === last?.id && channel?.canPost && !readOnly && <button type="button" className="button button-secondary request-retry" disabled={busy} onClick={() => { void retry(); }}>
+            {retrying ? <LoaderCircle size={14} className="spin" /> : <RotateCcw size={14} />}立即重试
+          </button>}
+        </div>}
+        {turn.plannerAttempts && turn.plannerAttempts.length > 0 && <details className="planner-attempts">
+          <summary>规划尝试 · {turn.plannerAttempts.length}</summary>
+          <ul>{turn.plannerAttempts.map((attempt) => <li key={attempt.id}><span>{plannerAttemptLabel(attempt.status)}</span><code>#{attempt.attemptNo} · {attempt.model}</code>{attempt.errorSummary && <small>{attempt.errorSummary}</small>}</li>)}</ul>
+        </details>}
         {turn.task && <RunReply taskId={turn.task.id} chatId={chat.id} planner={turn.planner} activeChanged={turn.id === last?.id ? setLatestActive : undefined} />}
       </article>)}
     </div>}

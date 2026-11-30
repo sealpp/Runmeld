@@ -8,10 +8,10 @@ import { errorText, getSettings, listChannels, readConversation, useCluster } fr
 import { ChannelCreatePage, ChannelDialog, channelUrl } from './channel-ui.tsx';
 import { ChatWorkspace } from './chat.tsx';
 import { ClusterWorkspace } from './cluster-workspace.tsx';
-import { Examples } from './examples.tsx';
-import { SettingsPage } from './settings.tsx';
 
 const RunPage = lazy(() => import('./run-page.tsx').then(({ RunPage }) => ({ default: RunPage })));
+const ExamplesPage = lazy(() => import('./examples.tsx').then(({ Examples }) => ({ default: Examples })));
+const SettingsPage = lazy(() => import('./settings.tsx').then(({ SettingsPage }) => ({ default: SettingsPage })));
 
 export function App() {
   const [settings, setSettings] = useState<ProviderSettings | null>(null);
@@ -89,9 +89,9 @@ export function App() {
           <Route path="/channels/:channelId" element={channel ? <ClusterWorkspace key={channel.id} channel={channel} settings={settings} feed={feed} onEdit={() => setEditor(channel)} />
             : <p className="main-content" role="status">{channelError || (channels ? '找不到这个项目频道。' : '正在读取频道…')}</p>} />
           <Route path="/chats/:id" element={<LegacyRequest />} />
-          <Route path="/settings" element={<SettingsPage onSaved={setSettings} />} />
+          <Route path="/settings" element={<Suspense fallback={<p className="main-content" role="status">正在打开设置</p>}><SettingsPage onSaved={setSettings} /></Suspense>} />
           <Route path="/runs/:id" element={<Suspense fallback={<p className="main-content" role="status">正在读取运行视图</p>}><RunPage /></Suspense>} />
-          <Route path="/examples" element={<Examples />} />
+          <Route path="/examples" element={<Suspense fallback={<p className="main-content" role="status">正在打开场景演示</p>}><ExamplesPage /></Suspense>} />
           <Route path="/examples/cluster" element={<ClusterWorkspace key="examples" channel={DEMO_CHANNEL} examples feed={feed} />} />
           <Route path="/examples/runs/:id" element={<Suspense fallback={<p className="main-content" role="status">正在读取演示记录</p>}><RunPage /></Suspense>} />
           <Route path="*" element={<Navigate to="/" replace />} />

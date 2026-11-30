@@ -1,12 +1,12 @@
-import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, ChevronRight, FolderCode, Hash, MessageCircle, Paperclip, Reply, Sparkles, Users } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, ChevronRight, FolderCode, Hash, LoaderCircle, MessageCircle, Paperclip, Reply, Sparkles, Ticket, Users } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChannelActivity } from '../../src/shared/cluster.ts';
 import type { ChannelSummary } from '../../src/shared/dashboard.ts';
-import { downloadUrl, errorText, saveChannel, suggestChannel } from './api.ts';
+import { errorText, saveChannel, suggestChannel } from './api.ts';
 import { clock, statusView } from './labels.ts';
-import { SidePanel } from './ui/side-panel.tsx';
+import { WorkspaceDialog } from './ui/workspace-dialog.tsx';
 
 export function channelUrl(id: string, params?: Record<string, string>) {
   const query = new URLSearchParams(params).toString();
@@ -29,7 +29,7 @@ export function ChannelDialog({ channel, close, saved }: { channel?: ChannelSumm
       saved(await saveChannel(details, channel?.id));
     } catch (failure) { setError(errorText(failure)); } finally { setSaving(false); }
   }
-  return <SidePanel open onOpenChange={(open) => { if (!open && !saving) close(); }} title={channel ? '频道设置' : '创建项目频道'} kicker="CHANNEL" className="channel-dialog">
+  return <WorkspaceDialog open onOpenChange={(open) => { if (!open && !saving) close(); }} title={channel ? '频道设置' : '创建项目频道'} kicker="CHANNEL" className="channel-dialog">
     <form onSubmit={(event) => void save(event)}>
       <label>频道名称<input autoFocus required maxLength={64} value={name} placeholder="例如，读书会网站" onChange={(event) => setName(event.target.value)} /></label>
       <label>频道说明<textarea rows={2} maxLength={300} value={description} placeholder="这个项目要完成什么？" onChange={(event) => setDescription(event.target.value)} /></label>
@@ -41,7 +41,7 @@ export function ChannelDialog({ channel, close, saved }: { channel?: ChannelSumm
       <footer>{channel && <button type="button" className="text-link" disabled={saving} onClick={(event) => void save(event, !channel.archived)}>{channel.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}{channel.archived ? '恢复频道' : '归档频道'}</button>}
         <button type="button" className="button button-secondary" disabled={saving} onClick={close}>取消</button><button className="button button-primary" disabled={saving || !name.trim()}>{channel ? '保存' : '创建频道'}</button></footer>
     </form>
-  </SidePanel>;
+  </WorkspaceDialog>;
 }
 
 export function ChannelCreatePage({ created }: { created: (channel: ChannelSummary) => void }) {
@@ -77,7 +77,7 @@ export function ChannelCreatePage({ created }: { created: (channel: ChannelSumma
     <section className="channel-create-hero"><span className="channel-create-mark"><Hash size={28} /></span><span className="resource-dialog-kicker">NEW CHANNEL</span><h1>创建一个项目频道</h1><p>先确定这个频道要长期处理什么。频道确认后，再从频道内部提交具体任务。</p></section>
     {stage === 'prompt' ? <form className="channel-intent-form" onSubmit={(event) => { void generate(event); }}>
       <label htmlFor="channel-intent">你准备长期处理什么？</label><textarea id="channel-intent" autoFocus rows={5} maxLength={8000} value={prompt} placeholder="例如：持续推进社区活动报名网站，包括页面、数据和后续迭代。" onChange={(event) => setPrompt(event.target.value)} />
-      <div className="channel-create-actions"><button type="button" className="button button-secondary" onClick={() => { setStage('card'); setSource('manual'); }}><Hash size={15} />手动填写空频道</button><button type="submit" className="button button-primary" disabled={!prompt.trim() || busy}>{busy ? '正在生成' : '生成频道信息'}{busy ? <Sparkles size={15} className="spin" /> : <ArrowRight size={15} />}</button></div>
+      <div className="channel-create-actions"><button type="button" className="button button-secondary" onClick={() => { setStage('card'); setSource('manual'); }}><Hash size={15} />手动填写空频道</button><button type="submit" className="button button-primary" disabled={!prompt.trim() || busy}>{busy ? '正在生成' : '生成频道信息'}{busy ? <LoaderCircle size={15} className="spin" /> : <ArrowRight size={15} />}</button></div>
     </form> : <form className="channel-card-form" onSubmit={(event) => { void create(event); }}>
       <div className="channel-card-source"><Sparkles size={15} />{source === 'model' ? '根据你的描述生成' : source === 'local' ? '根据本地规则生成' : '手动填写'}<button type="button" className="text-link" onClick={() => setStage('prompt')}>重新描述</button></div>
       <label>频道名称<input autoFocus required maxLength={64} value={name} placeholder="例如：社区活动报名" onChange={(event) => setName(event.target.value)} /></label>
@@ -90,18 +90,19 @@ export function ChannelCreatePage({ created }: { created: (channel: ChannelSumma
 }
 
 export function ChannelActivityList({ entries, channel, readOnly = false }: { entries: ChannelActivity[]; channel: ChannelSummary; readOnly?: boolean }) {
-  return <section className="channel-activity" aria-label="频道活动"><h3><MessageCircle size={15} />近期请求</h3>
+  return <section className="channel-activity" aria-label="频道输入流"><h3><MessageCircle size={15} />输入流</h3>
     {!entries.length ? <p className="channel-quiet">{readOnly ? '场景任务记录会显示在任务队列和结果面板中。' : '在此提交第一项需求，进度与交付会出现在这里。'}</p> : <ol>{entries.map((entry) => {
-      const intakeStates = { PLANNING: { label: '规划中', tone: 'live' }, CLARIFY: { label: '待澄清', tone: 'warning' }, ANSWERED: { label: '已回复', tone: 'neutral' } };
-      const state = entry.status === 'PLANNING' || entry.status === 'CLARIFY' || entry.status === 'ANSWERED' ? intakeStates[entry.status] : statusView(entry.status);
+      const intakeStates = { PLANNING: { label: '规划中', tone: 'live' }, CLARIFY: { label: '待澄清', tone: 'warning' }, RETRY_WAIT: { label: '待重试', tone: 'warning' }, ANSWERED: { label: '已回复', tone: 'neutral' } };
+      const state = entry.status === 'PLANNING' || entry.status === 'CLARIFY' || entry.status === 'RETRY_WAIT' || entry.status === 'ANSWERED' ? intakeStates[entry.status] : entry.status === 'ACCEPTED' ? { label: '已接收', tone: 'neutral' } : entry.status === 'REJECTED' ? { label: '未处理', tone: 'danger' } : entry.status === 'IGNORED' ? { label: '已忽略', tone: 'neutral' } : statusView(entry.status);
       const taskUrl = channelUrl(channel.id, { highlight: entry.taskId ?? entry.id, panel: 'tasks' });
       return <li key={entry.id}><header><strong>本地维护者</strong><time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })} {clock.format(new Date(entry.createdAt))}</time></header>
         <p>{entry.prompt}</p><div className="channel-entry-meta"><span className={`status-badge tone-${state.tone}`}>{state.label}</span>
           {entry.attachmentCount > 0 && <small><Paperclip size={12} />{entry.attachmentCount}</small>}</div>
         {entry.reply && <blockquote>{entry.reply.text}</blockquote>}
-        <div className="channel-entry-links">{entry.taskId && <Link to={taskUrl}>查看任务<ChevronRight size={13} /></Link>}
-          {entry.status === 'COMPLETED' && entry.taskId && <a href={downloadUrl(entry.taskId)} download>下载交付物</a>}
-          <Link to={channelUrl(channel.id, { thread: entry.conversationId })}><Reply size={13} />{entry.status === 'CLARIFY' && entry.latest && channel.canPost ? '回复澄清' : '查看请求'}</Link></div>
+        <div className="channel-entry-links">{entry.taskId && <Link to={taskUrl}>关联任务<ChevronRight size={13} /></Link>}
+          {entry.taskStatus && <span className="channel-task-relation"><Ticket size={13} />任务 · {statusView(entry.taskStatus, null).label}</span>}
+          {entry.targetTicketId && <span className="channel-task-relation"><Ticket size={13} />Ticket · {entry.targetTicketId}</span>}
+          <Link to={channelUrl(channel.id, { thread: entry.conversationId })}><Reply size={13} />{entry.status === 'CLARIFY' && entry.latest && channel.canPost ? '回复澄清' : '查看输入'}</Link></div>
       </li>;
     })}</ol>}
   </section>;

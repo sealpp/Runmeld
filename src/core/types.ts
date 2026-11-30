@@ -14,8 +14,23 @@ export const ProjectPathSchema = z.string().max(240).refine((path) => path === '
 export const ProjectBindingSchema = z.strictObject({
   id: IdSchema,
   revision: z.string().regex(/^[a-f0-9]{64}$/),
+  webPlatformPolicy: z.lazy(() => WebPlatformPolicySchema).optional(),
 });
 export type ProjectBinding = z.infer<typeof ProjectBindingSchema>;
+
+export const WEB_BASELINE_TARGETS = ['widely', 'newly', 'limited'] as const;
+export const WEB_BROWSERS = ['chrome', 'edge', 'firefox', 'safari'] as const;
+export const WebPlatformPolicySchema = z.strictObject({
+  baseline: z.enum(WEB_BASELINE_TARGETS).default('widely'),
+  allowOriginTrials: z.boolean().default(false),
+  allowVolatileFeatures: z.boolean().default(false),
+  browsers: z.array(z.enum(WEB_BROWSERS)).min(1).max(WEB_BROWSERS.length).default([...WEB_BROWSERS]),
+});
+export type WebPlatformPolicy = z.infer<typeof WebPlatformPolicySchema>;
+
+export function defaultWebPlatformPolicy(): WebPlatformPolicy {
+  return WebPlatformPolicySchema.parse({});
+}
 
 export const AttachmentRefSchema = z.strictObject({
   id: IdSchema,
@@ -40,7 +55,7 @@ export const REQUEST_MODES = ['create', 'continue', 'change', 'attach', 'clarify
 export const RequestModeSchema = z.enum(REQUEST_MODES);
 export type RequestMode = (typeof REQUEST_MODES)[number];
 
-export const REQUEST_STATUSES = ['RECEIVED', 'ROUTING', 'ACCEPTED', 'CLARIFICATION_NEEDED', 'IGNORED', 'REJECTED'] as const;
+export const REQUEST_STATUSES = ['RECEIVED', 'ROUTING', 'RETRY_WAIT', 'ACCEPTED', 'CLARIFICATION_NEEDED', 'IGNORED', 'REJECTED', 'CANCELLED'] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 
 export interface RequestRecord {
@@ -176,6 +191,18 @@ export const MockScriptSchema = z.strictObject({
 });
 export type MockScript = z.infer<typeof MockScriptSchema>;
 
+export const GuidanceDocumentSchema = z.strictObject({
+  id: IdSchema,
+  title: z.string().trim().min(1).max(240),
+  description: z.string().trim().max(600).default(''),
+  content: z.string().max(16_000),
+  source: z.string().trim().min(1).max(240),
+  version: z.string().trim().max(120).optional(),
+  license: z.string().trim().max(120).optional(),
+  featureIds: z.array(z.string().trim().min(1).max(160)).max(32).default([]),
+});
+export type GuidanceDocument = z.infer<typeof GuidanceDocumentSchema>;
+
 export const TicketSpecSchema = z.strictObject({
   id: IdSchema,
   objective: z.string().trim().min(1),
@@ -187,6 +214,7 @@ export const TicketSpecSchema = z.strictObject({
   contextRefs: z.array(ProjectPathSchema).max(8).optional(),
   interventionPolicy: InterventionPolicySchema.default('automatic'),
   maxAttempts: z.number().int().positive().default(2),
+  guidance: z.array(GuidanceDocumentSchema).max(4).optional(),
   mock: MockScriptSchema.optional(),
 });
 export type TicketSpec = z.infer<typeof TicketSpecSchema>;

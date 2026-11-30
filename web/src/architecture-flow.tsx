@@ -13,7 +13,7 @@ import { ExecutorAssembly } from './executor-assembly.tsx';
 import { StatusIcon, TicketStatusKey } from './status-icon.tsx';
 import { eventLabel, EVENTS, reasonText, statusView } from './labels.ts';
 import { assemblySources, CONFIG_RETURN_DELAY_MS, executorFrames, FLOW_STAGES, isAssemblyStep, PACKET_TRAVEL_MS, resourceAccess } from './replay.ts';
-import { SidePanel } from './ui/side-panel.tsx';
+import { WorkspaceDialog } from './ui/workspace-dialog.tsx';
 import type { ReplayStep, TicketState } from './replay.ts';
 import '@xyflow/react/dist/style.css';
 import './architecture-flow.css';
@@ -181,7 +181,7 @@ function TaskContext({ goal, tickets, states, currentTicketId, publishing, openI
 }
 
 function TicketInspector({ goal, tickets, states, outputTicketId, currentTicketId, open, close }: ContextProps & { outputTicketId?: string; open: boolean; close: () => void }) {
-  return <SidePanel open={open} onOpenChange={(next) => { if (!next) close(); }} title={`任务票据 · ${tickets.length}`} kicker="TASK CONTEXT" className="flow-ticket-inspector">
+  return <WorkspaceDialog open={open} onOpenChange={(next) => { if (!next) close(); }} title={`任务票据 · ${tickets.length}`} kicker="TASK CONTEXT" className="flow-ticket-inspector">
     <p>{goal}</p>
     <ul aria-label="已发布的票据">
       {tickets.map(({ id, spec }) => {
@@ -194,7 +194,7 @@ function TicketInspector({ goal, tickets, states, outputTicketId, currentTicketI
       })}
     </ul>
     <TicketStatusKey />
-  </SidePanel>;
+  </WorkspaceDialog>;
 }
 
 function ExecutorCard({ attempt, number, slot, phase, animate, ticket, condensed }: ReturnType<typeof executorFrames>[number] & {

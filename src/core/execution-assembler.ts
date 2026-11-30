@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { RunmeldError } from './errors.ts';
 import type { AssemblySnapshot, ContextDocument, ContextPacket, ExecutionSpec, WorkspaceBinding } from './ports.ts';
 import { eligibleProfiles } from './profiles.ts';
@@ -74,6 +75,11 @@ export class ExecutionAssembler {
 
     const resolved = this.#resolveWorkspace && (runtime?.adapter === 'codex' || state.task.project)
       ? this.#resolveWorkspace(state.task, ticket, context.baseDelivery) : undefined;
+    const guidance = ticket.guidance?.map((document) => ({
+      path: `web-guidance/${document.id}.md`, sha256: contentHash(document.content), kind: 'web-guidance' as const,
+      selection: 'guidance' as const, source: document.source, content: document.content,
+    })) ?? [];
+    if (guidance.length) resources['web-guidance'] = guidance.map(({ path }) => path.replace(/^web-guidance\//, '').replace(/\.md$/u, ''));
     if (resolved) {
       const { workspace, documents } = resolved;
       resources.workspace = [workspace.project ? `${workspace.project.id} / ${workspace.directory}` : workspace.directory];
@@ -81,17 +87,23 @@ export class ExecutionAssembler {
       const skills = documents.filter(({ kind }) => kind === 'skill').map(({ path }) => path);
       if (memory.length > 0) resources.memory = memory;
       if (skills.length > 0) resources.skills = skills;
-      context.documents = documents;
+      context.documents = [...documents, ...guidance];
       if (resolved.previousDeliveryText) context.previousDeliveryText = resolved.previousDeliveryText;
     } else if (runtime?.adapter === 'codex') {
       resources.workspace = [];
     }
+    if (!resolved && guidance.length) context.documents = guidance;
     return {
       ...binding, taskId: state.task.id, ticket, context,
       assembly: {
         resources, workspace: resolved?.workspace,
-        documents: resolved?.documents.map(({ content: _content, ...reference }) => reference) ?? [],
+        webPlatformPolicy: state.task.project?.webPlatformPolicy,
+        documents: [...(resolved?.documents.map(({ content: _content, ...reference }) => reference) ?? []), ...guidance.map(({ content: _content, ...reference }) => reference)],
       },
     };
   }
+}
+
+function contentHash(content: string): string {
+  return createHash('sha256').update(content).digest('hex');
 }

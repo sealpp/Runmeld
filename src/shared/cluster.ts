@@ -1,5 +1,6 @@
 import type { EventRecord, TaskStatus, TicketStatus } from '../core/types.ts';
 import type { ExecutionResource } from '../core/resources.ts';
+import type { RequestMode } from '../core/types.ts';
 import type { ChatTurn } from './dashboard.ts';
 
 export const CLUSTER_HISTORY_LIMIT = 30;
@@ -12,6 +13,9 @@ export interface ChannelActivity {
   createdAt: string;
   attachmentCount: number;
   taskId: string | null;
+  taskStatus: TaskStatus | null;
+  requestMode?: RequestMode | null;
+  targetTicketId?: string | null;
   status: TaskStatus | ClusterRequest['status'] | 'ANSWERED';
   reply: NonNullable<ChatTurn['reply']> | null;
   latest: boolean;
@@ -56,7 +60,7 @@ export interface ClusterTask extends WorkSummary {
 
 export interface ClusterRequest extends WorkSummary {
   kind: 'request';
-  status: 'PLANNING' | 'CLARIFY' | 'FAILED' | 'CANCELLED';
+  status: 'PLANNING' | 'CLARIFY' | 'RETRY_WAIT' | 'ACCEPTED' | 'IGNORED' | 'REJECTED' | 'FAILED' | 'CANCELLED';
   conversationId: string;
 }
 

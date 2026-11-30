@@ -11,6 +11,7 @@ import type {
   Profile,
   ProjectBinding,
   TicketSpec,
+  WebPlatformPolicy,
 } from './types.ts';
 
 export interface Handoff {
@@ -35,8 +36,9 @@ export interface ContextPacket {
 export interface ContextReference {
   path: string;
   sha256: string;
-  kind: 'instruction' | 'knowledge' | 'memory' | 'skill';
-  selection: 'directory' | 'ticket';
+  kind: 'instruction' | 'knowledge' | 'memory' | 'skill' | 'web-guidance';
+  selection: 'directory' | 'ticket' | 'search' | 'guidance';
+  source?: string;
 }
 
 export interface ContextDocument extends ContextReference {
@@ -54,6 +56,7 @@ export interface AssemblySnapshot {
   resources: Partial<Record<ExecutionResource, string[]>>;
   workspace?: WorkspaceBinding;
   documents: ContextReference[];
+  webPlatformPolicy?: WebPlatformPolicy;
 }
 
 export interface ExecutionSpec {

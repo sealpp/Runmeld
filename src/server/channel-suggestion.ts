@@ -23,6 +23,7 @@ export async function suggestChannel(config: ProviderConfig, prompt: string, sig
     const parsed = suggestionSchema.safeParse(parseModelJson(completion.text));
     return parsed.success ? { ...parsed.data, source: 'model' as const } : fallback;
   } catch {
+    if (!signal.aborted || signal.reason?.name === 'TimeoutError') return fallback;
     signal.throwIfAborted();
     return fallback;
   }
