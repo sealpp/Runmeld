@@ -1,7 +1,7 @@
 import { Background, BaseEdge, Controls, ReactFlow, ViewportPortal } from '@xyflow/react';
 import type { Node, NodeProps } from '@xyflow/react';
 import { Archive, ArrowRight, Bot, Check, ChevronRight, CircleAlert, Cpu, Database, FileDiff, FileOutput, Layers, LayoutGrid, Library, ListChecks, ListTree, LogIn, MessageSquareText, Package, PackageCheck, RotateCcw, Target, Ticket, Workflow, X } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { ExecutionResource } from '../../src/core/resources.ts';
 import type { TaskStatus, TicketRecord } from '../../src/core/types.ts';
@@ -13,6 +13,7 @@ import { ExecutorAssembly } from './executor-assembly.tsx';
 import { StatusIcon, TicketStatusKey } from './status-icon.tsx';
 import { eventLabel, EVENTS, reasonText, statusView } from './labels.ts';
 import { assemblySources, CONFIG_RETURN_DELAY_MS, executorFrames, FLOW_STAGES, isAssemblyStep, PACKET_TRAVEL_MS, resourceAccess } from './replay.ts';
+import { SidePanel } from './ui/side-panel.tsx';
 import type { ReplayStep, TicketState } from './replay.ts';
 import '@xyflow/react/dist/style.css';
 import './architecture-flow.css';
@@ -158,11 +159,11 @@ type ContextProps = {
   tickets: TicketRecord[];
   states: ReadonlyMap<string, TicketState>;
   currentTicketId?: string | null;
-  inspectorId: string;
 };
 
-function TaskContext({ goal, tickets, states, currentTicketId, publishing, inspectorId }: ContextProps & {
+function TaskContext({ goal, tickets, states, currentTicketId, publishing, openInspector }: ContextProps & {
   publishing: boolean;
+  openInspector: () => void;
 }) {
   if (tickets.length === 0) return <p className="flow-module-description">等待计划发布</p>;
   const accepted = tickets.filter(({ id }) => states.get(id)?.status === 'COMPLETED').length;
@@ -171,7 +172,7 @@ function TaskContext({ goal, tickets, states, currentTicketId, publishing, inspe
   return <div className={`flow-context-content${publishing ? ' flow-context-publish' : ''}`}>
     <div className="flow-context-goal"><DataIcon packet={{ kind: 'goal' }} /><strong title={goal}>{goal}</strong></div>
     <div className="flow-context-meter"><progress value={accepted} max={tickets.length} aria-label="已验收票据" /><small>{accepted} / {tickets.length} 已验收</small></div>
-    <button type="button" className="flow-context-open nodrag nopan" popoverTarget={inspectorId} aria-haspopup="dialog" aria-label={`查看全部 ${tickets.length} 张票据`}
+    <button type="button" className="flow-context-open nodrag nopan" onClick={openInspector} aria-haspopup="dialog" aria-label={`查看全部 ${tickets.length} 张票据`}
       aria-description={state && current ? `${current.spec.objective}，${statusView(state.status, state.reason).label}` : undefined}>
       {state ? <StatusIcon status={state.status} reason={state.reason} /> : <Ticket size={15} />}
       <span className="flow-context-objective" title={current?.spec.objective}>{current ? current.spec.objective : `查看全部 ${tickets.length} 张票据`}</span><ChevronRight size={15} />
@@ -179,9 +180,8 @@ function TaskContext({ goal, tickets, states, currentTicketId, publishing, inspe
   </div>;
 }
 
-function TicketInspector({ goal, tickets, states, outputTicketId, currentTicketId, inspectorId }: ContextProps & { outputTicketId?: string }) {
-  return <section id={inspectorId} popover="auto" role="dialog" aria-label="任务票据" className="flow-ticket-inspector">
-    <header><h3>任务票据 <small>{tickets.length}</small></h3><button type="button" popoverTarget={inspectorId} popoverTargetAction="hide" aria-label="关闭票据详情"><X size={17} /></button></header>
+function TicketInspector({ goal, tickets, states, outputTicketId, currentTicketId, open, close }: ContextProps & { outputTicketId?: string; open: boolean; close: () => void }) {
+  return <SidePanel open={open} onOpenChange={(next) => { if (!next) close(); }} title={`任务票据 · ${tickets.length}`} kicker="TASK CONTEXT" className="flow-ticket-inspector">
     <p>{goal}</p>
     <ul aria-label="已发布的票据">
       {tickets.map(({ id, spec }) => {
@@ -194,7 +194,7 @@ function TicketInspector({ goal, tickets, states, outputTicketId, currentTicketI
       })}
     </ul>
     <TicketStatusKey />
-  </section>;
+  </SidePanel>;
 }
 
 function ExecutorCard({ attempt, number, slot, phase, animate, ticket, condensed }: ReturnType<typeof executorFrames>[number] & {
@@ -234,7 +234,7 @@ export function ArchitectureFlow({ current, attempts, resolvedAttempt, assemblyD
   guide?: ReactNode;
 }) {
   const layout = WIDE_LAYOUT;
-  const inspectorId = useId();
+  const [ticketInspectorOpen, setTicketInspectorOpen] = useState(false);
   const taskStatus = statusView(status, reason);
   const event = current?.event;
   const eventTone = event?.type === 'ATTEMPT_REPORTED' && event.payload.status === 'failed' ? 'danger' : event ? EVENTS[event.type].tone : 'neutral';
@@ -278,7 +278,7 @@ export function ArchitectureFlow({ current, attempts, resolvedAttempt, assemblyD
           </p>}
         </div>
       </div>
-      {module === 'context' && <TaskContext goal={goal} tickets={tickets} states={states} inspectorId={inspectorId}
+      {module === 'context' && <TaskContext goal={goal} tickets={tickets} states={states} openInspector={() => setTicketInspectorOpen(true)}
         currentTicketId={settled ? undefined : current?.ticketId} publishing={publishing && current?.from === 'planner' && moving} />}
       {module === 'input' && event?.type === 'INPUT_RECEIVED' && <span key={animationKey} data-packet="request" data-flow-kind="packet"
         className={`flow-symbol flow-packet flow-input-packet tone-live${moving ? ' flow-packet-enter' : ''}`}><DataIcon packet={{ kind: 'request', detail: request }} /></span>}
@@ -408,6 +408,6 @@ export function ArchitectureFlow({ current, attempts, resolvedAttempt, assemblyD
     </div>
     {guide}
     <ExecutorAssembly attempts={attempts} resolvedAttempt={resolvedAttempt} currentAttemptId={currentAttempt?.id} position={current?.position} playing={playing} />
-    <TicketInspector inspectorId={inspectorId} tickets={tickets} goal={goal} states={states} currentTicketId={settled ? undefined : current?.ticketId} outputTicketId={outputTicketId} />
+    <TicketInspector open={ticketInspectorOpen} close={() => setTicketInspectorOpen(false)} tickets={tickets} goal={goal} states={states} currentTicketId={settled ? undefined : current?.ticketId} outputTicketId={outputTicketId} />
   </section>;
 }

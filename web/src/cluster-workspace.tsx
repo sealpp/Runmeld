@@ -1,4 +1,5 @@
 import { Activity, ArrowDownToLine, ArrowLeft, Ban, Bot, CheckCheck, CircleAlert, CircleCheck, CornerUpRight, Focus, FolderCode, GitBranch, Hash, Inbox, Layers, ListChecks, LoaderCircle, MessageCircle, Radio, ScanLine, Settings2, Workflow, X } from 'lucide-react';
+import * as Tabs from '@radix-ui/react-tabs';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CLUSTER_HISTORY_LIMIT } from '../../src/shared/cluster.ts';
@@ -137,9 +138,9 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
           : <p className="cluster-no-delivery">{snapshot ? '任务完成后会显示在这里。' : '正在读取任务结果。'}</p>}
       </section>}
     </div><aside className="panel cluster-inspect" aria-label="工作面板">
-      {channel ? <div className="cluster-rail-tabs" role="group" aria-label="频道面板">
-        <button type="button" aria-pressed={panel === 'activity'} onClick={() => change('panel', null)}><MessageCircle size={16} />频道动态</button>
-        <button type="button" aria-pressed={panel === 'tasks'} onClick={() => change('panel', 'tasks')}><Layers size={16} />任务队列</button></div>
+      {channel ? <Tabs.Root className="cluster-rail-tabs" value={panel} onValueChange={(value) => change('panel', value === 'activity' ? null : 'tasks')}>
+        <Tabs.List aria-label="频道面板"><Tabs.Trigger value="activity"><MessageCircle size={16} />频道动态</Tabs.Trigger><Tabs.Trigger value="tasks"><Layers size={16} />任务队列</Tabs.Trigger></Tabs.List>
+      </Tabs.Root>
         : <header className="panel-header"><div className="panel-heading"><Layers size={16} /><h2>任务队列</h2></div></header>}
       <div hidden={panel !== 'tasks'}><Queue items={data.items} selected={focused?.id} focus={focus} ready={!!snapshot} channels={channel ? undefined : channels} /></div>
       {channel && <div hidden={panel !== 'activity'}>

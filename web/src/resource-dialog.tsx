@@ -1,9 +1,10 @@
-import { Archive, BookOpen, Bot, Check, Cpu, Database, FileCode2, FolderCode, LoaderCircle, Plug, Plus, Trash2, Wrench, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Archive, BookOpen, Bot, Check, Cpu, Database, FileCode2, FolderCode, LoaderCircle, Plug, Plus, Trash2, Wrench } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChannelSummary, ProviderSettings } from '../../src/shared/dashboard.ts';
 import type { ManagedResource, ManagedResourceKind, ProjectResource, ResourceSnapshot } from '../../src/shared/resources.ts';
 import { addResource, errorText, listProjectResources, listResources, removeResource } from './api.ts';
+import { SidePanel } from './ui/side-panel.tsx';
 
 type ResourceKey = 'workspace' | 'models' | ManagedResourceKind;
 const RESOURCE_META: Record<ResourceKey, { label: string; icon: typeof Database; description: string }> = {
@@ -19,7 +20,6 @@ const RESOURCE_META: Record<ResourceKey, { label: string; icon: typeof Database;
 export function ResourceDialog({ resource, channel, settings, close }: {
   resource: ResourceKey; channel?: ChannelSummary; settings?: ProviderSettings | null; close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [catalog, setCatalog] = useState<ResourceSnapshot | null>(null);
   const [projectResources, setProjectResources] = useState<ProjectResource[]>([]);
   const [error, setError] = useState('');
@@ -27,12 +27,10 @@ export function ResourceDialog({ resource, channel, settings, close }: {
   const [saving, setSaving] = useState(false);
   const meta = RESOURCE_META[resource];
   useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
     const controller = new AbortController();
     void listResources(controller.signal).then(setCatalog).catch((failure) => { if (!controller.signal.aborted) setError(errorText(failure)); });
     if (channel) void listProjectResources(channel.id, controller.signal).then(({ resources }) => setProjectResources(resources)).catch((failure) => { if (!controller.signal.aborted) setError(errorText(failure)); });
-    return () => { controller.abort(); element?.close(); };
+    return () => { controller.abort(); };
   }, [channel, resource]);
 
   function onSaved(entry: ManagedResource) {
@@ -46,14 +44,13 @@ export function ResourceDialog({ resource, channel, settings, close }: {
   }
 
   const Icon = meta.icon;
-  return <dialog className="resource-dialog" ref={dialog} aria-labelledby="resource-dialog-title" onCancel={(event) => { event.preventDefault(); close(); }}>
-    <header className="resource-dialog-header"><div className="resource-dialog-title"><span className="resource-dialog-icon"><Icon size={19} /></span><div><span className="resource-dialog-kicker">RESOURCE REGISTRY</span><h2 id="resource-dialog-title">{meta.label}</h2></div></div><button type="button" className="icon-control" aria-label="关闭资源详情" onClick={close}><X size={17} /></button></header>
-    <p className="resource-dialog-description">{meta.description}</p>
+  return <SidePanel open onOpenChange={(open) => { if (!open) close(); }} title={meta.label} kicker="RESOURCE REGISTRY" className="resource-dialog">
+    <div className="resource-dialog-title"><span className="resource-dialog-icon"><Icon size={19} /></span><span className="resource-dialog-description">{meta.description}</span></div>
     {error && <p className="notice notice-danger" role="alert">{error}</p>}
     {resource === 'workspace' && <WorkspacePanel channel={channel} resources={projectResources} />}
     {resource === 'models' && <ModelsPanel settings={settings} />}
     {resource !== 'workspace' && resource !== 'models' && <ManagedPanel kind={resource} catalog={catalog} projectResources={projectResources} editing={editing} setEditing={setEditing} onSaved={onSaved} remove={remove} saving={saving} setSaving={setSaving} />}
-  </dialog>;
+  </SidePanel>;
 }
 
 function WorkspacePanel({ channel, resources }: { channel?: ChannelSummary; resources: ProjectResource[] }) {

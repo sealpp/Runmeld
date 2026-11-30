@@ -88,13 +88,7 @@
 .flow-context-open:hover { background: #e6eef5; }
 .flow-context-open svg { flex: none; }
 .flow-context-open > svg:last-child { margin-left: auto; }
-.flow-ticket-inspector { position: fixed; inset: 0; margin: auto; width: min(530px, 90vw); height: fit-content; max-height: 75dvh; overflow: auto; padding: 18px 20px; border: 1px solid #c6d4cc; border-radius: 12px; color: var(--ink); background: #fff; box-shadow: 0 12px 50px #20392e33; }
-.flow-ticket-inspector::backdrop { background: #1b312740; }
-.flow-ticket-inspector header, .flow-ticket-inspector h3 { display: flex; align-items: center; gap: 8px; }
-.flow-ticket-inspector header { justify-content: space-between; }
-.flow-ticket-inspector h3 { font-weight: 660; font-size: 16px; }
-.flow-ticket-inspector header button { padding: 5px; border-radius: 5px; color: #395748; }
-.flow-ticket-inspector header button:hover { background: #edf3ef; }
+.flow-ticket-inspector { width: min(520px, 42vw); }
 .flow-ticket-inspector > p { margin: 6px 0 12px; color: var(--muted); overflow-wrap: anywhere; }
 .flow-context-ticket { padding: 8px; border-top: 1px solid #e2eae5; font-size: 13px; }
 .flow-context-ticket > span { overflow-wrap: anywhere; }

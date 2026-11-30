@@ -1,11 +1,12 @@
-import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, ChevronRight, FolderCode, Hash, MessageCircle, Paperclip, Reply, Sparkles, Users, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, ChevronRight, FolderCode, Hash, MessageCircle, Paperclip, Reply, Sparkles, Users } from 'lucide-react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChannelActivity } from '../../src/shared/cluster.ts';
 import type { ChannelSummary } from '../../src/shared/dashboard.ts';
 import { downloadUrl, errorText, saveChannel, suggestChannel } from './api.ts';
 import { clock, statusView } from './labels.ts';
+import { SidePanel } from './ui/side-panel.tsx';
 
 export function channelUrl(id: string, params?: Record<string, string>) {
   const query = new URLSearchParams(params).toString();
@@ -13,13 +14,11 @@ export function channelUrl(id: string, params?: Record<string, string>) {
 }
 
 export function ChannelDialog({ channel, close, saved }: { channel?: ChannelSummary; close: () => void; saved: (channel: ChannelSummary) => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(channel?.name ?? '');
   const [description, setDescription] = useState(channel?.description ?? '');
   const [projectId, setProjectId] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
 
   async function save(event: FormEvent, archived?: boolean) {
     event.preventDefault();
@@ -30,8 +29,8 @@ export function ChannelDialog({ channel, close, saved }: { channel?: ChannelSumm
       saved(await saveChannel(details, channel?.id));
     } catch (failure) { setError(errorText(failure)); } finally { setSaving(false); }
   }
-  return <dialog className="channel-dialog" ref={dialog} aria-labelledby="channel-title" onCancel={(event) => { event.preventDefault(); if (!saving) close(); }}>
-    <form onSubmit={(event) => void save(event)}><header><Hash size={20} /><h2 id="channel-title">{channel ? '频道设置' : '创建项目频道'}</h2><button type="button" disabled={saving} className="icon-control" aria-label="关闭频道设置" onClick={close}><X size={18} /></button></header>
+  return <SidePanel open onOpenChange={(open) => { if (!open && !saving) close(); }} title={channel ? '频道设置' : '创建项目频道'} kicker="CHANNEL" className="channel-dialog">
+    <form onSubmit={(event) => void save(event)}>
       <label>频道名称<input autoFocus required maxLength={64} value={name} placeholder="例如，读书会网站" onChange={(event) => setName(event.target.value)} /></label>
       <label>频道说明<textarea rows={2} maxLength={300} value={description} placeholder="这个项目要完成什么？" onChange={(event) => setDescription(event.target.value)} /></label>
       {channel ? <div className="channel-facts"><div><FolderCode size={15} />项目目录<code>data/projects/{channel.project.id}</code></div>
@@ -41,7 +40,8 @@ export function ChannelDialog({ channel, close, saved }: { channel?: ChannelSumm
       {error && <p className="notice notice-danger" role="alert">{error}</p>}
       <footer>{channel && <button type="button" className="text-link" disabled={saving} onClick={(event) => void save(event, !channel.archived)}>{channel.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}{channel.archived ? '恢复频道' : '归档频道'}</button>}
         <button type="button" className="button button-secondary" disabled={saving} onClick={close}>取消</button><button className="button button-primary" disabled={saving || !name.trim()}>{channel ? '保存' : '创建频道'}</button></footer>
-    </form></dialog>;
+    </form>
+  </SidePanel>;
 }
 
 export function ChannelCreatePage({ created }: { created: (channel: ChannelSummary) => void }) {

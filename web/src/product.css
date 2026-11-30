@@ -128,8 +128,7 @@
 .model-picker-trigger { display: flex; justify-content: space-between; align-items: center; gap: 7px; width: 100%; min-height: 38px; padding: 7px 9px; border: 1px solid #b6c8bc; border-radius: 7px; background: var(--surface); color: var(--ink); text-align: left; font-size: 13px; }
 .model-picker-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-picker-trigger > svg, .model-picker-option > svg { flex: none; }
-.model-picker-dialog { position: fixed; inset: 0; margin: auto; box-sizing: border-box; width: min(458px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 16px; border: 1px solid #b6c8bc; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: 0 18px 55px #142f2540; }
-.model-picker-dialog::backdrop { background: #172d26a0; }
+.model-picker-dialog { width: min(458px, 42vw); }
 .model-picker-dialog h3 { margin: 0; font-size: 16px; font-weight: 670; }
 .model-picker-dialog > p { margin: 6px 0 9px; overflow-wrap: anywhere; font-size: 13px; }
 .model-picker-dialog > p.catalog-error { color: #8d332e; }

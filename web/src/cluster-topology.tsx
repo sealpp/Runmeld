@@ -1,4 +1,5 @@
 import { Bot, CheckCircle2, ChevronRight, CircleAlert, CircleDashed, CirclePause, CornerUpLeft, Database, Focus, Layers, ListChecks, LoaderCircle, Maximize2, Minimize2, Radio, ScanSearch, Send, Ticket, Workflow, X } from 'lucide-react';
+import * as ContextMenu from '@radix-ui/react-context-menu';
 import { useEffect, useId, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
@@ -149,10 +150,11 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
             <Icon size={16} />{label}</button>)}</div>
         </div></Tile>
         <Tile box={poolBox}><div className="cluster-pool" data-live={connected && count > 0 || undefined}>
-          <button type="button" className="cluster-pool-trigger" aria-expanded={poolOpen} aria-controls="cluster-worker-popover"
-            onClick={() => setPoolOpen((open) => !open)} onContextMenu={(event) => { event.preventDefault(); setPoolOpen(true); }}>
+          <ContextMenu.Root><ContextMenu.Trigger asChild><button type="button" className="cluster-pool-trigger" aria-expanded={poolOpen} aria-controls="cluster-worker-popover"
+            onClick={() => setPoolOpen((open) => !open)}>
             <span className="cluster-pool-title"><Bot size={20} />执行器池</span><b>{count}</b>{count > 0 && <span className="cluster-pool-orbit" aria-hidden="true"><i /><i /><i /></span>}
-          </button>
+          </button></ContextMenu.Trigger>
+          <ContextMenu.Portal><ContextMenu.Content className="cluster-context-menu"><ContextMenu.Item className="cluster-context-menu-item" onSelect={() => setPoolOpen(true)}>查看执行器列表</ContextMenu.Item></ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>
           <p className={`cluster-pool-summary${count > 0 ? ' is-live' : ''}`} role="img" aria-label={count ? '正在承载 Ticket 执行' : '等待 Ticket 派发'} title={count ? '正在承载 Ticket 执行' : '等待 Ticket 派发'}>
             {count > 0 ? <LoaderCircle size={17} aria-hidden="true" className="spin" /> : <CircleDashed size={17} aria-hidden="true" />}
             <span className="cluster-visually-hidden">{count ? '正在承载 Ticket 执行' : '等待 Ticket 派发'}</span>
