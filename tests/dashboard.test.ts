@@ -507,7 +507,7 @@ describe('delivery workspace', () => {
 });
 
 describe('code plan correction', () => {
-  const prompt = '调研并实现一个网页版的3D抽积木塔的游戏';
+  const prompt = '实现一个网页版的3D抽积木塔的游戏';
   const ticket = {
     id: 'game', kind: 'code', objective: '交付浏览器中可玩的抽积木游戏', dependencies: [],
     acceptance: ['能抽出一块积木并放回塔顶', '倒塔后能重新开始'],
@@ -548,6 +548,28 @@ describe('code plan correction', () => {
     expect(turn.reply).toMatchObject({ kind: 'error', text: expect.stringMatching(/outputTicketId.*缺少必填字段/) });
     expect(turn.task).toBeFalsy();
     expect(gateway.requests.map(({ model }) => model)).toEqual(['fixture-planner', 'fixture-planner']);
+  });
+
+  it('repairs a one-ticket plan when the request explicitly combines research and implementation', async () => {
+    await api('/settings', gateway.config, 'PUT');
+    const prompt = '调研并实现一个可在本地稳定端口访问的网页版 3D 抽积木塔游戏，完成可试玩交付。';
+    const single = JSON.stringify({ kind: 'plan', goal: prompt, outputTicketId: 'game', tickets: [{
+      id: 'game', kind: 'code', objective: '调研并实现可试玩的抽积木塔游戏', dependencies: [], acceptance: ['本地浏览器可以试玩'],
+    }] });
+    const split = JSON.stringify({ kind: 'plan', goal: prompt, outputTicketId: 'game', tickets: [
+      { id: 'research', kind: 'write', objective: '产出 3D 抽积木塔的玩法与 Web 技术选型结论', dependencies: [], acceptance: ['形成可交接的玩法和技术方案'] },
+      { id: 'game', kind: 'code', objective: '依据调研结论实现游戏并在本地稳定端口提供试玩', dependencies: ['research'], acceptance: ['本地访问地址可试玩并说明启动方式'] },
+    ] });
+    gateway.plannerReplies.push(single, split);
+    const config = new SettingsStore(join(data, 'settings.json')).read();
+    const result = await makePlan(config, 'auto', [{ user: prompt }], AbortSignal.timeout(5000));
+
+    expect(result.plan).toMatchObject({ kind: 'plan', taskSpec: {
+      outputTicketId: 'game', tickets: [{ id: 'research' }, { id: 'game', dependencies: ['research'] }],
+    } });
+    expect(result.correction?.reason).toContain('调研或方案阶段和实现阶段');
+    expect(gateway.requests).toHaveLength(2);
+    expect(gateway.requests[1]?.messages?.at(-1)?.content).toContain('至少拆成两张票');
   });
 });
 
