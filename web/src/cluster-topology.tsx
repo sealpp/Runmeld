@@ -95,7 +95,7 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
   const [contextOpen, setContextOpen] = useState(false);
   return <section className="panel cluster-topology" aria-label="共享架构">
     <header className="panel-header"><div className="panel-heading"><Workflow size={17} /><h2>共享架构</h2></div>
-      <div className="cluster-map-actions">{focused ? <button className="scope-reset" type="button" onClick={() => focus(null)}><CornerUpLeft size={13} />清除高亮</button>
+      <div className="cluster-map-actions">{focused ? <button className="scope-reset" type="button" onClick={() => focus(null)}><CornerUpLeft size={13} />退出任务跟踪</button>
         : <span className="cluster-scope"><Layers size={13} />{scope}</span>}
         <button type="button" className="icon-control cluster-resize" aria-pressed={wide} title={wide ? '恢复并排布局' : '展开画布'} aria-label={wide ? '恢复并排布局' : '展开画布'} onClick={toggleWidth}>
           {wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button></div>
@@ -120,8 +120,9 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
         {(Object.keys(MODULES) as Module[]).map((key) => {
           const { icon: Icon, kind } = MODULES[key];
           const lit = connected && (key === 'planner' && view.planning > 0 || [...activeEdges.keys()].some((edge) => edge.endsWith(`:${key}`)));
-          return <Tile key={key} box={layout.modules[key]}>{key === 'context' ? <button type="button" className="cluster-node cluster-context-trigger" data-kind={kind} data-live={lit || undefined}
-            aria-expanded={contextOpen} onClick={() => { setContextOpen((open) => !open); setPoolOpen(false); }}>
+          const contextFocused = key === 'context' && Boolean(focused);
+          return <Tile key={key} box={layout.modules[key]}>{key === 'context' ? <button type="button" className="cluster-node cluster-context-trigger" data-kind={kind} data-live={lit || undefined} data-focused={contextFocused || undefined}
+            aria-label={focused ? `任务上下文，正在跟踪 ${focused.goal}` : '任务上下文'} aria-expanded={contextOpen} onClick={() => { setContextOpen((open) => !open); setPoolOpen(false); }}>
             <span className="cluster-node-name"><Icon size={20} />{FLOW_STAGES[key]}</span>
             <span className="cluster-node-stats cluster-context-stats">
               <NodeCount icon={ListChecks} value={view.tasks.length} label="任务" tone={contextActive ? 'live' : 'neutral'} active={contextActive} />
@@ -143,7 +144,7 @@ export function ClusterTopology({ view, focused, focus, connected, wide, toggleW
             title={label} data-live={[...resources].some((resource) => resource === key) || undefined} onClick={() => onResource(key as ExecutionResource)}>
             <Icon size={16} />{label}</button>)}</div>
         </div></Tile>
-        <Tile box={poolBox}><div className="cluster-pool" data-live={connected && count > 0 || undefined}>
+        <Tile box={poolBox}><div className="cluster-pool" data-live={connected && count > 0 || undefined} data-focused={Boolean(focused?.kind === 'task' && view.workers.some(({ taskId }) => taskId === focused.id)) || undefined}>
           <ContextMenu.Root><ContextMenu.Trigger asChild><button type="button" className="cluster-pool-trigger" aria-expanded={poolOpen}
             onClick={() => setPoolOpen((open) => !open)}>
             <span className="cluster-pool-title"><Bot size={20} />执行器池</span><b>{count}</b>{count > 0 && <span className="cluster-pool-orbit" aria-hidden="true"><i /><i /><i /></span>}

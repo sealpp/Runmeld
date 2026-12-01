@@ -36,6 +36,7 @@
 @keyframes cluster-transfer { to { stroke-dashoffset: -24; } }
 @media (prefers-reduced-motion: reduce) { .cluster-edge[data-live] { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .cluster-packet { display: none; } }
+@media (prefers-reduced-motion: reduce) { .cluster-node[data-focused]::after, .cluster-pool[data-focused]::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) {
   .cluster-node[data-live], .cluster-node[data-live] .cluster-node-name svg, .cluster-pool[data-live] .cluster-pool-title > svg,
   .cluster-pool-orbit i, .cluster-map-footer > svg, .cluster-map-footer > span svg, .cluster-metrics > div[data-active] dt svg,
@@ -47,6 +48,10 @@
 .cluster-node[data-kind="port"] { border-radius: 22px; }
 .cluster-node[data-kind="state"] { background: #f3f6fb; border-color: #bacbdb; }
 .cluster-node[data-live], .cluster-pool[data-live] { border-color: #1e896d; background: #eaf6ee; box-shadow: inset 0 0 0 1px #1e896d; }
+.cluster-node[data-focused], .cluster-pool[data-focused] { border-color: #176e58; box-shadow: 0 0 0 3px rgba(23, 110, 88, .18), inset 0 0 0 1px #176e58; }
+.cluster-node[data-focused]::after, .cluster-pool[data-focused]::after { content: ''; position: absolute; inset: -7px; border: 1px solid rgba(23, 110, 88, .28); border-radius: inherit; pointer-events: none; animation: cluster-focus-ring 1.8s ease-in-out infinite; }
+.cluster-node, .cluster-pool { position: relative; }
+@keyframes cluster-focus-ring { 0%, 100% { opacity: .45; transform: scale(.99); } 50% { opacity: 1; transform: scale(1.01); } }
 .cluster-node[data-live] { animation: cluster-node-breathe 1.9s ease-in-out infinite; }
 .cluster-node[data-live] .cluster-node-name svg, .cluster-pool[data-live] .cluster-pool-title > svg { animation: cluster-icon-breathe 1.35s ease-in-out infinite; }
 @keyframes cluster-node-breathe { 0%, 100% { filter: drop-shadow(0 0 0 rgba(31, 137, 109, 0)); } 50% { filter: drop-shadow(0 0 8px rgba(31, 137, 109, .3)); } }
@@ -100,8 +105,9 @@
 .cluster-map-footer > svg, .cluster-map-footer > span svg { animation: cluster-signal 1.8s ease-in-out infinite; }
 @keyframes cluster-signal { 0%, 100% { opacity: .6; } 50% { opacity: 1; transform: scale(1.12); } }
 .cluster-focus-strip { background: #e9f3ed; color: #255b43; border: 1px solid #c7ddd0; border-radius: 8px; }
-.cluster-focus-strip > span { flex: none; }
+.cluster-focus-strip > span { flex: none; font-weight: 650; }
 .cluster-focus-strip strong, .cluster-row-main strong, .cluster-deliveries li strong, .cluster-meta span { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.cluster-focus-strip small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #567565; }
 .cluster-focus-strip button { flex: none; margin-left: auto; }
 .cluster-inspect { min-width: 0; overflow: hidden; }
 .cluster-rail-tabs { border-bottom: 1px solid var(--line); padding-inline: 10px; }
