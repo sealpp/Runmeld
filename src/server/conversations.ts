@@ -4,7 +4,7 @@ import { isTerminalTask } from '../core/state-machine.ts';
 import type { Controller } from '../core/controller.ts';
 import type { AttemptRecord, RequestMode, TaskSnapshot } from '../core/types.ts';
 import { LOCAL_MEMBER_ID } from '../shared/dashboard.ts';
-import type { AttachmentRef, ChatMode, ChatTurn, Conversation, ConversationView, PlannerAttempt } from '../shared/dashboard.ts';
+import type { AttachmentRef, ChatMode, ChatTurn, Conversation, ConversationView, PlannerAttempt, PlannerContextSurface } from '../shared/dashboard.ts';
 import type { SqliteStore } from '../store/sqlite.ts';
 import type { ProjectFiles } from './artifacts.ts';
 import { channelIdForProject } from './channels.ts';
@@ -189,6 +189,31 @@ export class RequestThreads {
       const planningProject = guidance.length ? { ...projectContext, webGuidance: guidance.map(({ id, title, description, source, version, license, featureIds }) => ({ id, title, description, source, version, license, featureIds })) } : projectContext;
       const state = { tasks: this.#store.channelTasks(selectedChannel.id).slice(-12).map(({ id, goal, status }) => ({ id, goal, status })),
         replyToTaskId, attachments: turn.attachments };
+      turn.plannerContext = {
+        version: 1,
+        requestId: turn.requestId,
+        channelId: selectedChannel.id,
+        project: {
+          id: project.id,
+          revision: project.revision,
+          ...(project.webPlatformPolicy ? {
+            policy: {
+              baseline: project.webPlatformPolicy.baseline,
+              browsers: [...project.webPlatformPolicy.browsers],
+              allowOriginTrials: project.webPlatformPolicy.allowOriginTrials,
+              allowVolatileFeatures: project.webPlatformPolicy.allowVolatileFeatures,
+            },
+          } : {}),
+        },
+        ...(replyToTaskId ? { replyToTaskId } : {}),
+        tasks: state.tasks,
+        contextPaths: projectContext.paths.slice(0, 80),
+        contextIndex: projectContext.contextIndex.slice(0, 40),
+        guidance: guidance.map(({ id, title, source, featureIds }) => ({ id, title, source, featureIds })),
+        attachments: (turn.attachments ?? []).map(({ id, name, mime, size }) => ({ id, name, mime, size })),
+      } satisfies PlannerContextSurface;
+      chat.updatedAt = new Date().toISOString();
+      this.#store.saveConversation(chat);
       const { plan, route, usage, correction } = await makePlan(config, turn.mode, [...history, { user: turn.prompt }], signal, planningProject, state);
       signal.throwIfAborted();
       turn.planner = { model: plannerModel, reportedModel: usage.reportedModel, totalTokens: usage.totalTokens };

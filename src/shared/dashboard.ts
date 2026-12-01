@@ -75,6 +75,28 @@ export interface PlannerAttempt {
   errorSummary?: string;
 }
 
+export interface PlannerContextSurface {
+  version: 1;
+  requestId: string;
+  channelId: string;
+  project: {
+    id: string;
+    revision: string;
+    policy?: {
+      baseline: string;
+      browsers: string[];
+      allowOriginTrials: boolean;
+      allowVolatileFeatures: boolean;
+    };
+  };
+  replyToTaskId?: string;
+  tasks: Array<{ id: string; goal: string; status: string }>;
+  contextPaths: string[];
+  contextIndex: Array<{ path: string; title?: string }>;
+  guidance: Array<{ id: string; title: string; source: string; featureIds: string[] }>;
+  attachments: Array<Pick<InputAttachment, 'id' | 'name' | 'mime' | 'size'>>;
+}
+
 export interface ChatTurn {
   id: string;
   requestId: string;
@@ -91,6 +113,7 @@ export interface ChatTurn {
   createdAt: string;
   requestStatus?: RequestStatus;
   plannerAttempts?: PlannerAttempt[];
+  plannerContext?: PlannerContextSurface;
   planner?: { model: string; reportedModel?: string; totalTokens: number | null };
   route?: RouteDecision;
   reply?: { kind: 'clarify' | 'error' | 'cancelled'; text: string; retryable?: boolean; errorCode?: string; attemptId?: string };

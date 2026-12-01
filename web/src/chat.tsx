@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUp, Check, Copy, Download, FolderCode, LoaderCircle, Paperclip, RotateCcw, Square, Trash2, Workflow } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, Copy, Download, FolderCode, Layers, LoaderCircle, Paperclip, RotateCcw, Square, Trash2, Workflow } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import Markdown from 'react-markdown';
@@ -147,6 +147,7 @@ export function ChatWorkspace({ id, channel, visible, settings, readOnly, onConv
           <summary>规划尝试 · {turn.plannerAttempts.length}</summary>
           <ul>{turn.plannerAttempts.map((attempt) => <li key={attempt.id}><span>{plannerAttemptLabel(attempt.status)}</span><code>#{attempt.attemptNo} · {attempt.model}</code>{attempt.errorSummary && <small>{attempt.errorSummary}</small>}</li>)}</ul>
         </details>}
+        {turn.plannerContext && <PlannerContextSurface surface={turn.plannerContext} />}
         {turn.task && <RunReply taskId={turn.task.id} chatId={chat.id} planner={turn.planner} activeChanged={turn.id === last?.id ? setLatestActive : undefined} />}
       </article>)}
     </div>}
@@ -181,6 +182,23 @@ export function ChatWorkspace({ id, channel, visible, settings, readOnly, onConv
       {attachments.length > 0 && <AttachmentList attachments={attachments} remove={(id) => setAttachments((current) => current.filter((item) => item.id !== id))} />}
     </div> : channel && <p className="channel-quiet">{readOnly ? '场景演示为只读，选择任务队列查看运行状态。' : '频道已归档，历史请求与交付仍可查看。'}</p>}
   </section>;
+}
+
+function PlannerContextSurface({ surface }: { surface: NonNullable<ConversationView['turns'][number]['plannerContext']> }) {
+  return <details className="planner-context-surface">
+    <summary><Layers size={14} />规划上下文 · {surface.tasks.length} 个任务 · {surface.contextPaths.length} 项资料</summary>
+    <div className="planner-context-grid">
+      <div><span>项目</span><code>{surface.project.id}</code></div>
+      <div><span>基线</span><code title={surface.project.revision}>{surface.project.revision.slice(0, 12)}</code></div>
+      <div><span>已有任务</span><strong>{surface.tasks.length}</strong></div>
+      <div><span>Web 策略</span><strong>{surface.project.policy?.baseline ?? '默认'}</strong></div>
+      <div><span>指导资料</span><strong>{surface.guidance.length}</strong></div>
+      <div><span>附件</span><strong>{surface.attachments.length}</strong></div>
+    </div>
+    {surface.replyToTaskId && <p className="planner-context-link">关联任务 <code>{surface.replyToTaskId}</code></p>}
+    {surface.tasks.length > 0 && <ul className="planner-context-list">{surface.tasks.map((task) => <li key={task.id}><code>{task.id}</code><span>{task.goal}</span><small>{task.status}</small></li>)}</ul>}
+    {surface.guidance.length > 0 && <ul className="planner-context-list">{surface.guidance.map((guide) => <li key={guide.id}><code>{guide.id}</code><span>{guide.title}</span><small>{guide.source}</small></li>)}</ul>}
+  </details>;
 }
 
 function AttachmentList({ attachments, remove }: { attachments: AttachmentRef[]; remove?: (id: string) => void }) {
