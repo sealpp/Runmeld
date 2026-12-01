@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { z } from 'zod';
@@ -41,6 +41,7 @@ export class ResourceStore {
 
   constructor(path: string) {
     this.#path = path;
+    mkdirSync(dirname(path), { recursive: true });
   }
 
   read(): ResourceSnapshot {
@@ -86,9 +87,12 @@ export class ResourceStore {
   }
 
   #write(snapshot: ResourceSnapshot): void {
+    const temporary = `${this.#path}.${randomUUID()}.tmp`;
     try {
-      writeFileSync(this.#path, `${JSON.stringify(snapshot, null, 2)}\n`, { mode: 0o600 });
+      writeFileSync(temporary, `${JSON.stringify(snapshot, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      renameSync(temporary, this.#path);
     } catch (error) {
+      rmSync(temporary, { force: true });
       throw new RunmeldError(`资源登记表无法保存。${error instanceof Error ? error.message : ''}`);
     }
   }

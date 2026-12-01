@@ -8,7 +8,7 @@ import { accountedTokens, candidateFor, legalCandidates } from './scheduler.ts';
 import { isTerminalTask } from './state-machine.ts';
 import { createTaskState, stopReason, transitionTask, transitionTicket } from './task.ts';
 import type { StopReason } from './task.ts';
-import { AttemptResultSchema, DecisionProposalSchema, type RouteDecision } from './types.ts';
+import { AttemptResultSchema, DecisionProposalSchema, type EventActor, type EventType, type RouteDecision } from './types.ts';
 import type {
   AttemptRecord, AttemptResult, Candidate, DecisionProposal, ExecutionEffect, HumanAssignment, TaskRecord,
   TaskSnapshot, TaskState, TicketRecord,
@@ -46,6 +46,16 @@ interface ActiveExecution {
   effect: ExecutionEffect;
   attempt: AttemptRecord;
   ticket: TicketRecord;
+}
+
+function actorForEvent(type: EventType): { actor: EventActor; source: string } {
+  if (type === 'INPUT_RECEIVED') return { actor: 'user', source: 'conversation' };
+  if (type === 'PLANNING_STARTED' || type === 'PLAN_CORRECTION_REQUESTED') return { actor: 'planner', source: 'planner' };
+  if (type === 'TASK_CREATED') return { actor: 'controller', source: 'controller' };
+  if (type.startsWith('ASSEMBLY_')) return { actor: 'assembler', source: 'execution-assembler' };
+  if (type === 'AGENT_ACTIVITY' || type === 'ATTEMPT_REPORTED') return { actor: 'executor', source: 'executor' };
+  if (type.startsWith('VERIFICATION_')) return { actor: 'verifier', source: 'verifier' };
+  return { actor: 'controller', source: 'controller' };
 }
 
 type Step =
@@ -123,18 +133,21 @@ export class Controller {
       prefix.push(
         {
           id: this.#ids.next('event'), type: 'INPUT_RECEIVED', createdAt: planning.receivedAt,
+          actor: 'user', source: planning.source,
           payload: { source: planning.source, preview: planning.input?.slice(0, 160) },
         },
         { id: this.#ids.next('event'), type: 'PLANNING_STARTED', createdAt: planning.startedAt,
+          actor: 'planner', source: planning.model,
           payload: { model: planning.model, ...(planning.route ? { route: planning.route } : {}) } },
       );
       if (planning.correction) prefix.push({
         id: this.#ids.next('event'), type: 'PLAN_CORRECTION_REQUESTED',
+        actor: 'planner', source: planning.model,
         createdAt: planning.correction.createdAt, payload: { reason: planning.correction.reason },
       });
     }
     this.#store.create(state, {
-      id: this.#ids.next('event'), type: 'TASK_CREATED', payload: {
+      id: this.#ids.next('event'), type: 'TASK_CREATED', actor: 'controller', source: 'controller', payload: {
         plannerModel: planning?.reportedModel ?? planning?.model,
         ticketIds: state.tickets.map(({ id }) => id),
       },
@@ -354,7 +367,7 @@ export class Controller {
       }
       transitionTicket(ticket, 'VERIFYING', now);
       write.append({
-        id: report.eventId, type: 'ATTEMPT_REPORTED', ticketId: ticket.id, attemptId: attempt.id,
+        id: report.eventId, type: 'ATTEMPT_REPORTED', actor: 'executor', source: 'executor', ticketId: ticket.id, attemptId: attempt.id,
         payload: { status: result.status, usage: result.usage, errorCode: result.errorCode },
       });
       return true;
@@ -766,7 +779,7 @@ export class Controller {
   }
 
   #event(write: TaskWrite, event: Omit<EventInput, 'id'>): void {
-    write.append({ ...event, id: this.#ids.next('event') });
+    write.append({ ...actorForEvent(event.type), ...event, id: this.#ids.next('event') });
   }
 }
 

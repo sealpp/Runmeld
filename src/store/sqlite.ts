@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { LeaseBusyError, LeaseLostError, NotFoundError, RunmeldError } from '../core/errors.ts';
-import type { EventRecord, TaskRecord, TaskSnapshot, TaskState } from '../core/types.ts';
+import type { EventActor, EventRecord, TaskRecord, TaskSnapshot, TaskState } from '../core/types.ts';
 import type { ChannelDetails, Conversation, ConversationSummary } from '../shared/dashboard.ts';
 import type { ClusterScope } from '../shared/cluster.ts';
 import { readCluster } from './cluster.ts';
 import { DEMO_TASK, TASK_CHANNEL } from './scope.ts';
 
 export type EventInput = Pick<EventRecord, 'id' | 'type'> &
-  Partial<Pick<EventRecord, 'ticketId' | 'attemptId' | 'payload'>>;
+  Partial<Pick<EventRecord, 'ticketId' | 'attemptId' | 'payload' | 'actor' | 'source'>>;
 type TimedEvent = EventInput & { createdAt: string };
 
 export interface TaskWrite {
@@ -31,6 +31,8 @@ interface EventRow {
   ticket_id: string | null;
   attempt_id: string | null;
   type: EventRecord['type'];
+  actor: EventActor | null;
+  source: string | null;
   payload: string;
   created_at: string;
 }
@@ -53,6 +55,7 @@ export class SqliteStore {
     try {
       this.#database.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
       this.#database.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+      this.#ensureEventMetadataColumns();
     } catch (error) {
       this.#database.close();
       throw error;
@@ -204,9 +207,9 @@ export class SqliteStore {
 
   #append(taskId: string, timestamp: string, event: EventInput): void {
     this.#database.prepare(`
-      INSERT INTO events (id, task_id, ticket_id, attempt_id, type, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO events (id, task_id, ticket_id, attempt_id, type, actor, source, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(event.id, taskId, event.ticketId ?? null, event.attemptId ?? null, event.type,
-      JSON.stringify(event.payload ?? {}), timestamp);
+      event.actor ?? null, event.source ?? null, JSON.stringify(event.payload ?? {}), timestamp);
   }
 
   #events(taskId: string): EventRecord[] {
@@ -219,9 +222,19 @@ export class SqliteStore {
       ticketId: row.ticket_id,
       attemptId: row.attempt_id,
       type: row.type,
+      actor: row.actor ?? 'system',
+      source: row.source ?? 'runmeld',
       payload: JSON.parse(row.payload) as EventRecord['payload'],
       createdAt: row.created_at,
     }));
+  }
+
+  #ensureEventMetadataColumns(): void {
+    for (const statement of ['ALTER TABLE events ADD COLUMN actor TEXT', 'ALTER TABLE events ADD COLUMN source TEXT']) {
+      try { this.#database.exec(statement); } catch (error) {
+        if (!(error instanceof Error) || !/duplicate column name/i.test(error.message)) throw error;
+      }
+    }
   }
 
   #transaction<Result>(action: () => Result, begin = 'BEGIN IMMEDIATE'): Result {

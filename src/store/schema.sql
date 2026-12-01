@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS events (
   ticket_id TEXT,
   attempt_id TEXT,
   type TEXT NOT NULL,
+  actor TEXT,
+  source TEXT,
   payload TEXT NOT NULL CHECK (json_valid(payload)),
   created_at TEXT NOT NULL,
   UNIQUE (task_id, id)

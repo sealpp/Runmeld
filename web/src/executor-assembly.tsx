@@ -1,4 +1,4 @@
-import { BookOpen, Bot, Cpu, FolderCode, Plug, Wrench } from 'lucide-react';
+import { BookOpen, Bot, Cpu, FolderCode, ListChecks, Plug, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import type { PublicAttempt } from '../../src/shared/dashboard.ts';
 import { number } from './labels.ts';
@@ -26,7 +26,7 @@ export function ExecutorAssembly({ attempts, resolvedAttempt, currentAttemptId, 
 
   const { id, status, profile, assembly } = attempt;
   const { runtime, mockAssembly: mock } = profile;
-  const { workspace, documents } = assembly ?? {};
+  const { workspace, documents, surface } = assembly ?? {};
   const resources = assemblySources(undefined, attempt);
   const agent = resources.get('agents')?.[0] ?? 'Mock';
   const provider = mock?.model.provider ?? runtime?.upstreamId ?? (runtime ? '已配置提供方' : '模拟');
@@ -58,6 +58,19 @@ export function ExecutorAssembly({ attempts, resolvedAttempt, currentAttemptId, 
         </dl>
         {documents && documents.length > 0 && <ul className="flow-assembly-documents">
           {documents.map(({ path, sha256, selection }) => <li key={path} title={`${selection === 'directory' ? '目录约定' : '票据引用'} · ${sha256}`}>{path}</li>)}
+        </ul>}
+      </section>}
+      {surface && <section className="flow-assembly-group" aria-label="执行上下文表面">
+        <h4><ListChecks size={16} />执行上下文</h4>
+        <dl>
+          <div><dt>任务状态</dt><dd>{surface.task.status}</dd></div>
+          <div><dt>票据状态</dt><dd>{surface.ticket.status}</dd></div>
+          <div><dt>前置票据</dt><dd>{surface.ticket.dependencies.length ? surface.ticket.dependencies.join(' · ') : '无'}</dd></div>
+          <div><dt>验收条件</dt><dd>{surface.ticket.acceptance.length} 条</dd></div>
+          <div><dt>交接结果</dt><dd>{surface.handoffs.length} 项</dd></div>
+        </dl>
+        {surface.documents.length > 0 && <ul className="flow-assembly-documents" aria-label="上下文资料">
+          {surface.documents.map(({ path, selection }) => <li key={`${selection}:${path}`}>{path}</li>)}
         </ul>}
       </section>}
       <section className="flow-assembly-group" aria-label="Agent 配置">

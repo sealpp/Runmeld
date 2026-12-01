@@ -348,6 +348,9 @@ export const EVENT_TYPES = [
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
+export const EVENT_ACTORS = ['user', 'planner', 'controller', 'assembler', 'executor', 'verifier', 'system', 'external'] as const;
+export type EventActor = (typeof EVENT_ACTORS)[number];
+
 export interface TaskRecord {
   id: string;
   goal: string;
@@ -432,6 +435,8 @@ export interface EventRecord {
   ticketId: string | null;
   attemptId: string | null;
   type: EventType;
+  actor: EventActor;
+  source: string;
   payload: Record<string, unknown>;
   createdAt: string;
 }

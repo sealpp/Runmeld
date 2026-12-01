@@ -57,6 +57,29 @@ export interface AssemblySnapshot {
   workspace?: WorkspaceBinding;
   documents: ContextReference[];
   webPlatformPolicy?: WebPlatformPolicy;
+  surface: ContextSurface;
+}
+
+export interface ContextSurface {
+  version: 1;
+  task: {
+    id: string;
+    goal: string;
+    status: string;
+    channelId?: string;
+    projectId?: string;
+  };
+  ticket: {
+    id: string;
+    objective: string;
+    status: string;
+    dependencies: string[];
+    acceptance: string[];
+  };
+  handoffs: Array<Pick<Handoff, 'ticketId' | 'attemptId' | 'summary' | 'artifacts' | 'unresolvedIssues'>>;
+  documents: ContextReference[];
+  resources: Partial<Record<ExecutionResource, string[]>>;
+  webPlatformPolicy?: WebPlatformPolicy;
 }
 
 export interface ExecutionSpec {

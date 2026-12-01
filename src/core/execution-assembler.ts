@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { RunmeldError } from './errors.ts';
-import type { AssemblySnapshot, ContextDocument, ContextPacket, ExecutionSpec, WorkspaceBinding } from './ports.ts';
+import type { AssemblySnapshot, ContextDocument, ContextPacket, ContextSurface, ExecutionSpec, WorkspaceBinding } from './ports.ts';
 import { eligibleProfiles } from './profiles.ts';
 import type { DeliverySource, Profile, TaskRecord, TaskState, TicketSpec } from './types.ts';
 
@@ -93,12 +93,39 @@ export class ExecutionAssembler {
       resources.workspace = [];
     }
     if (!resolved && guidance.length) context.documents = guidance;
+    const documents = [
+      ...(resolved?.documents.map(({ content: _content, ...reference }) => reference) ?? []),
+      ...guidance.map(({ content: _content, ...reference }) => reference),
+    ];
+    const taskTicket = state.tickets.find(({ id }) => id === ticket.id);
+    const surface: ContextSurface = {
+      version: 1,
+      task: {
+        id: state.task.id,
+        goal: state.task.goal,
+        status: state.task.status,
+        ...(state.task.channelId ? { channelId: state.task.channelId } : {}),
+        ...(state.task.project?.id ? { projectId: state.task.project.id } : {}),
+      },
+      ticket: {
+        id: ticket.id,
+        objective: ticket.objective,
+        status: taskTicket?.status ?? 'RUNNING',
+        dependencies: [...ticket.dependencies],
+        acceptance: ticket.acceptance.map(({ description }) => description),
+      },
+      handoffs: context.handoffs.map(({ output: _output, ...handoff }) => handoff),
+      documents,
+      resources,
+      ...(state.task.project?.webPlatformPolicy ? { webPlatformPolicy: state.task.project.webPlatformPolicy } : {}),
+    };
     return {
       ...binding, taskId: state.task.id, ticket, context,
       assembly: {
         resources, workspace: resolved?.workspace,
         webPlatformPolicy: state.task.project?.webPlatformPolicy,
-        documents: [...(resolved?.documents.map(({ content: _content, ...reference }) => reference) ?? []), ...guidance.map(({ content: _content, ...reference }) => reference)],
+        documents,
+        surface,
       },
     };
   }
