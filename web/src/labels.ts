@@ -5,6 +5,11 @@ import type { PublicAttempt } from '../../src/shared/dashboard.ts';
 
 export type RunStatus = TaskStatus | TicketStatus | AttemptStatus;
 
+export const EVENT_ACTOR_LABELS = {
+  user: '用户', planner: 'Planner', controller: 'Controller', assembler: 'Assembler',
+  executor: 'Executor', verifier: 'Verifier', system: '系统', external: '外部',
+} as const;
+
 const STATUSES: Record<RunStatus, { label: string; tone: string; icon: LucideIcon }> = {
   PENDING: { label: '待启动', tone: 'neutral', icon: Clock3 },
   CREATED: { label: '待调度', tone: 'neutral', icon: CircleDashed },

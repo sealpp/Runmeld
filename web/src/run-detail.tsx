@@ -5,7 +5,7 @@ import { isTerminalTask } from '../../src/core/state-machine.ts';
 import type { EventRecord, TicketRecord } from '../../src/core/types.ts';
 import type { DashboardRun, PublicAttempt } from '../../src/shared/dashboard.ts';
 import { errorText, respondHumanInput, reviewTask, runAction } from './api.ts';
-import { EVENTS, clock, duration, number, reasonText, statusView } from './labels.ts';
+import { EVENT_ACTOR_LABELS, EVENTS, clock, duration, number, reasonText, statusView } from './labels.ts';
 import type { RunStatus } from './labels.ts';
 import { StatusIcon, TicketStatusKey } from './status-icon.tsx';
 
@@ -244,7 +244,7 @@ function Timeline({ events, live }: { events: EventRecord[]; live: boolean }) {
             <summary className="event-summary">
               <span className="event-text">
                 <span className="event-title">{view.label}</span>
-                <span className="event-meta">{event.ticketId && <code>{event.ticketId}</code>}{detail && <span>{detail}</span>}</span>
+                <span className="event-meta">{event.ticketId && <code>{event.ticketId}</code>}<span title={event.source}>{EVENT_ACTOR_LABELS[event.actor]}</span>{detail && <span>{detail}</span>}</span>
               </span>
               <time dateTime={event.createdAt}>{clock.format(new Date(event.createdAt))}</time><ChevronDown className="details-chevron" size={13} />
             </summary>
