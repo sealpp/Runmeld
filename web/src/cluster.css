@@ -149,7 +149,9 @@
 .cluster-progress progress { width: min(44%, 240px); height: 6px; accent-color: var(--accent); }
 .cluster-reason { font-size: 13px; color: #775626; }
 .cluster-links { margin-top: 11px; flex-wrap: wrap; }
-.cluster-links a { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; color: #196547; font-size: 12px; font-weight: 600; }
+.cluster-links a, .cluster-action-link { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; color: #196547; font-size: 12px; font-weight: 600; }
+.cluster-action-link { border: 1px solid #b9d8c5; border-radius: 5px; background: #eef8f1; cursor: pointer; }
+.cluster-action-link:hover { background: #e1f2e7; }
 .cluster-inspect .chat-layout { width: 100%; min-height: 0; max-height: 590px; overflow: auto; padding: 13px; }
 .cluster-inspect .composer-area { position: static; order: -1; padding: 0; margin: 0; background: none; }
 .cluster-inspect .composer { padding: 8px; }

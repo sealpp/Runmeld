@@ -1,4 +1,4 @@
-import { Activity, ArrowDownToLine, ArrowLeft, Ban, Bot, CheckCheck, CircleAlert, CircleCheck, CornerUpRight, Focus, FolderCode, GitBranch, Hash, Inbox, Layers, ListChecks, LoaderCircle, MessageCircle, Radio, RotateCcw, ScanLine, Settings2, Workflow, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, ArrowLeft, Ban, Bot, CheckCheck, CircleAlert, CircleCheck, CornerUpRight, Focus, FolderCode, GitBranch, Hash, Inbox, Layers, ListChecks, LoaderCircle, MessageCircle, Radio, RotateCcw, ScanLine, Settings2, UserRoundCheck, Workflow, X } from 'lucide-react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -6,7 +6,7 @@ import { CLUSTER_HISTORY_LIMIT } from '../../src/shared/cluster.ts';
 import type { ClusterItem, ClusterSnapshot } from '../../src/shared/cluster.ts';
 import type { ExecutionResource } from '../../src/core/resources.ts';
 import type { ChannelSummary, ProviderSettings } from '../../src/shared/dashboard.ts';
-import { downloadUrl } from './api.ts';
+import { downloadUrl, errorText, retryConversation } from './api.ts';
 import type { useCluster } from './api.ts';
 import { ChatWorkspace } from './chat.tsx';
 import { ChannelActivityList, channelUrl } from './channel-ui.tsx';
@@ -61,21 +61,35 @@ function Queue({ items, focus, selected, ready, channels }: { items: ClusterItem
   </div>;
 }
 
-function TaskInspector({ item, origin, clear }: { item: ClusterItem; origin: string; clear: () => void }) {
+function TaskInspector({ item, origin, clear, refresh }: { item: ClusterItem; origin: string; clear: () => void; refresh: () => void }) {
   const state = workState(item);
+  const waitingForUser = item.kind === 'task' && (item.status === 'WAITING_INPUT' || item.status === 'WAITING_REVIEW');
+  const needsResume = item.kind === 'task' && !item.runnerActive && (item.status === 'BLOCKED' || item.status === 'PAUSED' || item.status === 'PENDING' || item.tickets.ready > 0);
+  const requestCanRetry = item.kind === 'request' && item.status === 'RETRY_WAIT';
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  async function retryRequest() {
+    if (item.kind !== 'request' || retrying) return;
+    setRetrying(true);
+    setRetryError(null);
+    try { await retryConversation(item.conversationId, item.channelId ?? undefined); refresh(); }
+    catch (failure) { setRetryError(errorText(failure)); }
+    finally { setRetrying(false); }
+  }
   return <section className="panel cluster-detail" aria-label="任务详情">
     <header><span className="panel-heading"><Focus size={16} /><h2>任务详情</h2></span><button type="button" onClick={clear} className="icon-control" aria-label="退出任务跟踪"><X size={16} /></button></header>
     <div className="cluster-focus-heading"><h3>{item.goal}</h3><span className={`status-badge tone-${state.tone}`}>{state.label}</span></div>
     <div className="cluster-meta"><span title={sourceLabel(item)}>{sourceLabel(item)}</span><code>#{item.id.slice(-6)}</code><time>{clock.format(new Date(item.updatedAt))}</time></div>
+    {retryError && <p className="notice notice-danger" role="alert">{retryError}</p>}
     {item.kind === 'task' ? <>
       <div className="cluster-progress"><progress aria-label="票据验收进度" value={item.tickets.completed} max={Math.max(item.tickets.total, 1)} /><span>{item.tickets.completed} / {item.tickets.total} 已验收</span></div>
       {item.reason && <p className="cluster-reason">{reasonText(item.reason)}</p>}
-      <div className="cluster-links"><Link to={runUrl(item.id, origin)}><Workflow size={14} />架构回放</Link>
+      <div className="cluster-links">{waitingForUser && <Link className="cluster-action-link" to={runUrl(item.id, origin, 'list')}><UserRoundCheck size={14} />打开处理入口</Link>}{needsResume && <Link className="cluster-action-link" to={runUrl(item.id, origin)}><RotateCcw size={14} />打开并继续</Link>}<Link to={runUrl(item.id, origin)}><Workflow size={14} />架构回放</Link>
         <Link to={runUrl(item.id, origin, 'list')}><ListChecks size={14} />票据清单</Link>
         <Link to={runUrl(item.id, origin, 'graph')}><GitBranch size={14} />依赖图</Link>
         {origin === 'cluster' && item.channelId && <Link to={channelUrl(item.channelId, { highlight: item.id })}><Hash size={14} />进入所属频道</Link>}
         {item.status === 'COMPLETED' && <a href={downloadUrl(item.id)} download><ArrowDownToLine size={14} />下载交付物</a>}</div>
-  </> : <div className="cluster-links"><Link to={item.channelId ? channelUrl(item.channelId, { thread: item.conversationId, highlight: item.id }) : `/chats/${encodeURIComponent(item.conversationId)}`}><MessageCircle size={14} />查看请求与反馈</Link></div>}
+  </> : <div className="cluster-links">{requestCanRetry && <button type="button" className="cluster-action-link" disabled={retrying} onClick={() => { void retryRequest(); }}>{retrying ? <LoaderCircle size={14} className="spin" /> : <RotateCcw size={14} />}立即重试</button>}<Link className={item.status === 'CLARIFY' ? 'cluster-action-link' : undefined} to={item.channelId ? channelUrl(item.channelId, { thread: item.conversationId, highlight: item.id }) : `/chats/${encodeURIComponent(item.conversationId)}`}><MessageCircle size={14} />{item.status === 'CLARIFY' ? '打开并回复' : '查看请求与反馈'}</Link></div>}
   </section>;
 }
 
@@ -133,7 +147,7 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
           title={`${worker.goal} · ${worker.profile} · ${statusView(worker.status).label}`}><code style={{ color: taskColor(worker.taskId) }}>#{worker.taskId.slice(-6)}</code>
           <strong>{worker.objective}</strong><small>{worker.profile}</small><Focus size={14} /></button></li>)}</ul>
       </section>}
-      {focused ? <TaskInspector item={focused} origin={origin} clear={() => focus(null)} /> : <section className="panel cluster-deliveries" aria-label="最近结果">
+      {focused ? <TaskInspector item={focused} origin={origin} clear={() => focus(null)} refresh={refresh} /> : <section className="panel cluster-deliveries" aria-label="最近结果">
         <header className="panel-header"><div className="panel-heading"><CheckCheck size={17} /><h2>最近结果</h2></div>
           <span className="panel-meta">{snapshot && <><Radio size={12} /> 更新于 {clock.format(new Date(snapshot.observedAt))}</>}</span></header>
         {delivered.length ? <ul>{delivered.map((item) => <li key={item.id}><button type="button" onClick={() => focus(item.id)}>
