@@ -106,6 +106,7 @@
 @keyframes cluster-signal { 0%, 100% { opacity: .6; } 50% { opacity: 1; transform: scale(1.12); } }
 .cluster-focus-strip { background: #e9f3ed; color: #255b43; border: 1px solid #c7ddd0; border-radius: 8px; }
 .cluster-focus-strip > span { flex: none; font-weight: 650; }
+.cluster-focus-state { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 6px; background: var(--tone-bg); color: var(--tone-fg); }
 .cluster-focus-strip strong, .cluster-row-main strong, .cluster-deliveries li strong, .cluster-meta span { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .cluster-focus-strip small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #567565; }
 .cluster-focus-strip button { flex: none; margin-left: auto; }

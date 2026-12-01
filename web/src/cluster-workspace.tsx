@@ -124,7 +124,7 @@ export function ClusterWorkspace({ settings, feed, channel, channels, examples =
       <dt title={label}><Icon size={16} /><span className="cluster-visually-hidden">{label}</span></dt>
       <dd title={`${label}: ${snapshot ? value : '—'}`}>{snapshot ? value : '—'}</dd></div>)}</dl>
     <div className="cluster-layout" data-wide={wide || undefined}><div className="cluster-primary">
-      {focused && <div className="cluster-focus-strip"><Focus size={14} /><span>任务跟踪</span><strong>{focused.goal}</strong><small>架构保留全局统计，详情显示此任务</small><button type="button" onClick={() => focus(null)} aria-label="退出任务跟踪"><X size={14} /></button></div>}
+      {focused && (() => { const state = workState(focused); const StateIcon = workIcon(focused); return <div className="cluster-focus-strip"><Focus size={14} /><span>任务跟踪</span><strong>{focused.goal}</strong><span className={`cluster-focus-state tone-${state.tone}`} title={state.label}><StateIcon size={14} /></span><small>{focused.kind === 'task' ? `${focused.tickets.completed}/${focused.tickets.total} 票 · ${state.label}` : state.label}</small><button type="button" onClick={() => focus(null)} aria-label="退出任务跟踪"><X size={14} /></button></div>; })()}
       {requestedId && snapshot && !focused && <div className="cluster-focus-strip" role="status"><span>该记录已移出近期队列，仍可查看任务详情。</span><button type="button" onClick={() => focus(null)} aria-label="关闭任务跟踪提示"><X size={14} /></button></div>}
       <ClusterTopology view={current} scope={channel ? '本频道任务' : examples ? '演示任务' : '所有频道'} connected={Boolean(snapshot && !error)} focused={focused} focus={focus} wide={wide} toggleWidth={() => setWide(!wide)} onResource={setResource} />
       {current.workers.length > 0 && <section className="panel cluster-deliveries" aria-label="活跃票据">
